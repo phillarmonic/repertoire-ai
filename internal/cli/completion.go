@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/phillarmonic/repertoire-ai/internal/catalog"
 	installer "github.com/phillarmonic/repertoire-ai/internal/install"
@@ -12,6 +13,90 @@ import (
 )
 
 const completionDirective = cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveKeepOrder
+
+// completionMatchRank answers how well a candidate satisfies what has been
+// typed. Skills are often remembered by the word they end with, so an indirect
+// match is worth offering: "tas" should suggest "design-taste" instead of
+// nothing. Ranking keeps the names that start with the fragment at the top,
+// where a prefix-only completion would have put them.
+type completionMatchRank int
+
+const (
+	matchNone completionMatchRank = iota
+	matchContains
+	matchWordStart
+	matchStarts
+	matchExact
+)
+
+// minIndirectFragment is the shortest typed fragment allowed to match inside a
+// name. One character appears in most of a catalog, so it matches the start of
+// a name only.
+const minIndirectFragment = 2
+
+// rankCompletionMatch scores candidate against fragment, ignoring case. A
+// fragment that begins a word is a better match than one that begins mid-word:
+// "tas" starts the second word of "design-taste", "esi" does not.
+func rankCompletionMatch(candidate, fragment string) completionMatchRank {
+	index := strings.Index(strings.ToLower(candidate), strings.ToLower(fragment))
+	switch {
+	case index < 0:
+		return matchNone
+	case index == 0 && len(candidate) == len(fragment):
+		return matchExact
+	case index == 0:
+		return matchStarts
+	case len(fragment) < minIndirectFragment:
+		return matchNone
+	case startsCompletionWord(candidate, index):
+		return matchWordStart
+	default:
+		return matchContains
+	}
+}
+
+// startsCompletionWord reports whether the byte at index begins a word, either
+// after a separator or at a change from lower to upper case.
+func startsCompletionWord(candidate string, index int) bool {
+	if index <= 0 || index >= len(candidate) {
+		return false
+	}
+	switch candidate[index-1] {
+	case '-', '_', '.', '/', ' ', ':':
+		return true
+	}
+	previous := rune(candidate[index-1])
+	current := rune(candidate[index])
+	return unicode.IsLower(previous) && unicode.IsUpper(current)
+}
+
+// rankCompletions keeps the candidates that match fragment and returns them
+// best match first, alphabetical within a rank.
+func rankCompletions(candidates []string, fragment string) []string {
+	type ranked struct {
+		value string
+		rank  completionMatchRank
+	}
+	matches := make([]ranked, 0, len(candidates))
+	for _, candidate := range candidates {
+		rank := rankCompletionMatch(candidate, fragment)
+		if rank == matchNone {
+			continue
+		}
+		matches = append(matches, ranked{value: candidate, rank: rank})
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		if matches[i].rank != matches[j].rank {
+			return matches[i].rank > matches[j].rank
+		}
+		return matches[i].value < matches[j].value
+	})
+	values := make([]string, 0, len(matches))
+	for _, match := range matches {
+		values = append(values, match.value)
+	}
+	return values
+}
 
 // splitCompletionPrefix separates the part of a comma-separated list that is
 // already typed from the fragment being completed: "alpha,be" yields "alpha,"
@@ -107,10 +192,14 @@ func availableSkillCompletions(manifest state.Manifest, catalogName, toComplete,
 		return nil
 	}
 	type skillMatch struct {
-		source   string
 		catalogs []string
 	}
 	byName := map[string]skillMatch{}
+	record := func(candidate, sourceName string) {
+		match := byName[candidate]
+		match.catalogs = append(match.catalogs, sourceName)
+		byName[candidate] = match
+	}
 	wantNamespaced := strings.Contains(toComplete, "/") || strings.Contains(toComplete, ".")
 	for _, source := range catalog.Sources(manifest) {
 		if catalogName != "" && source.Name != catalogName {
@@ -121,35 +210,24 @@ func availableSkillCompletions(manifest state.Manifest, catalogName, toComplete,
 			continue
 		}
 		for name := range resolved.Manifest.Catalog.Skills {
-			id := catalog.SkillID(source.Registration.Source, name)
-			if wantNamespaced {
-				if strings.HasPrefix(name, toComplete) {
-					match := byName[name]
-					match.catalogs = append(match.catalogs, source.Name)
-					match.source = source.Registration.Source
-					byName[name] = match
-				}
-				if strings.HasPrefix(id, toComplete) {
-					match := byName[id]
-					match.catalogs = append(match.catalogs, source.Name)
-					match.source = source.Registration.Source
-					byName[id] = match
-				}
+			record(name, source.Name)
+			if !wantNamespaced {
 				continue
 			}
-			if strings.HasPrefix(name, toComplete) {
-				match := byName[name]
-				match.catalogs = append(match.catalogs, source.Name)
-				match.source = source.Registration.Source
-				byName[name] = match
+			// A source-qualified ID is offered only while it is being typed.
+			// Ranking it indirectly would surface local catalogs as the
+			// absolute paths their IDs are built from.
+			id := catalog.SkillID(source.Registration.Source, name)
+			if strings.HasPrefix(id, toComplete) {
+				record(id, source.Name)
 			}
 		}
 	}
-	names := make([]string, 0, len(byName))
+	candidates := make([]string, 0, len(byName))
 	for name := range byName {
-		names = append(names, name)
+		candidates = append(candidates, name)
 	}
-	sort.Strings(names)
+	names := rankCompletions(candidates, toComplete)
 	completions := make([]string, 0, len(names))
 	for _, name := range names {
 		match := byName[name]
@@ -166,13 +244,11 @@ func completeInstalledSkills(globalScope, projectScope *bool) cobra.CompletionFu
 		if err != nil {
 			return nil, completionDirective
 		}
-		names := make([]string, 0, len(lock.Skills))
+		candidates := make([]string, 0, len(lock.Skills))
 		for name := range lock.Skills {
-			if strings.HasPrefix(name, toComplete) {
-				names = append(names, name)
-			}
+			candidates = append(candidates, name)
 		}
-		sort.Strings(names)
+		names := rankCompletions(candidates, toComplete)
 		completions := make([]string, 0, len(names))
 		for _, name := range names {
 			entry := lock.Skills[name]
@@ -198,9 +274,6 @@ func completeInstalledSkillsAndCatalogs(globalScope, projectScope *bool) cobra.C
 		}
 		byValue := map[string]completion{}
 		for name, entry := range lock.Skills {
-			if !strings.HasPrefix(name, toComplete) {
-				continue
-			}
 			detail := "[" + entry.EffectiveOrigin() + "] " + entry.Catalog
 			if len(entry.Targets) != 0 {
 				detail += " → " + strings.Join(entry.Targets, ",")
@@ -208,9 +281,6 @@ func completeInstalledSkillsAndCatalogs(globalScope, projectScope *bool) cobra.C
 			byValue[name] = completion{value: name, detail: detail}
 		}
 		for _, source := range catalog.Sources(manifest) {
-			if !strings.HasPrefix(source.Name, toComplete) {
-				continue
-			}
 			if _, exists := byValue[source.Name]; exists {
 				continue
 			}
@@ -223,11 +293,11 @@ func completeInstalledSkillsAndCatalogs(globalScope, projectScope *bool) cobra.C
 				detail: "[" + kind + "] " + catalog.RedactSource(source.Registration.Source),
 			}
 		}
-		values := make([]string, 0, len(byValue))
+		candidates := make([]string, 0, len(byValue))
 		for value := range byValue {
-			values = append(values, value)
+			candidates = append(candidates, value)
 		}
-		sort.Strings(values)
+		values := rankCompletions(candidates, toComplete)
 		completions := make([]string, 0, len(values))
 		for _, value := range values {
 			match := byValue[value]
@@ -244,26 +314,31 @@ func completeCatalogs(globalScope, projectScope *bool, registeredOnly bool) cobr
 			if err != nil {
 				return nil, completionDirective
 			}
-			names := make([]string, 0, len(manifest.Catalogs))
+			candidates := make([]string, 0, len(manifest.Catalogs))
 			for name := range manifest.Catalogs {
-				names = append(names, name)
+				candidates = append(candidates, name)
 			}
-			sort.Strings(names)
+			names := rankCompletions(candidates, toComplete)
 			completions := make([]string, 0, len(names))
 			for _, name := range names {
-				if strings.HasPrefix(name, toComplete) {
-					completions = append(completions, name+"\t[registered] "+catalog.RedactSource(manifest.Catalogs[name].Source))
-				}
+				completions = append(completions, name+"\t[registered] "+catalog.RedactSource(manifest.Catalogs[name].Source))
 			}
 			return completions, completionDirective
 		}
 
-		completions := make([]string, 0)
+		details := map[string]string{}
+		var candidates []string
 		for _, known := range knownCatalogs(*globalScope, *projectScope, "") {
-			if !strings.HasPrefix(known.Name, toComplete) {
+			if _, exists := details[known.Name]; exists {
 				continue
 			}
-			completions = append(completions, known.Name+"\t["+known.Kind+"] "+known.Source)
+			candidates = append(candidates, known.Name)
+			details[known.Name] = "[" + known.Kind + "] " + known.Source
+		}
+		names := rankCompletions(candidates, toComplete)
+		completions := make([]string, 0, len(names))
+		for _, name := range names {
+			completions = append(completions, name+"\t"+details[name])
 		}
 		return completions, completionDirective
 	}
@@ -271,18 +346,18 @@ func completeCatalogs(globalScope, projectScope *bool, registeredOnly bool) cobr
 
 func completeCatalogSources(globalScope, projectScope *bool) cobra.CompletionFunc {
 	return func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		seen := map[string]string{}
+		details := map[string]string{}
 		add := func(source, detail string) {
 			source = catalog.RedactSource(catalog.NormalizeSource(source))
 			compact := strings.TrimSuffix(strings.TrimPrefix(source, "https://"), ".git")
 			for _, candidate := range []string{compact, source} {
-				if candidate == "" || !strings.HasPrefix(candidate, toComplete) {
+				if candidate == "" {
 					continue
 				}
-				if _, exists := seen[candidate]; exists {
+				if _, exists := details[candidate]; exists {
 					continue
 				}
-				seen[candidate] = detail
+				details[candidate] = detail
 			}
 		}
 
@@ -291,14 +366,14 @@ func completeCatalogSources(globalScope, projectScope *bool) cobra.CompletionFun
 			add(known.Source, "["+known.Kind+"] "+known.Name)
 		}
 
-		candidates := make([]string, 0, len(seen))
-		for candidate := range seen {
+		candidates := make([]string, 0, len(details))
+		for candidate := range details {
 			candidates = append(candidates, candidate)
 		}
-		sort.Strings(candidates)
-		completions := make([]string, 0, len(candidates))
-		for _, candidate := range candidates {
-			completions = append(completions, candidate+"\t"+seen[candidate])
+		ranked := rankCompletions(candidates, toComplete)
+		completions := make([]string, 0, len(ranked))
+		for _, candidate := range ranked {
+			completions = append(completions, candidate+"\t"+details[candidate])
 		}
 		return completions, completionDirective
 	}
@@ -324,13 +399,11 @@ func addSourceSkillCompletions(args []string, preferredName, toComplete, cacheRo
 	if !ok || resolved.Manifest.Catalog == nil {
 		return nil
 	}
-	names := make([]string, 0, len(resolved.Manifest.Catalog.Skills))
+	candidates := make([]string, 0, len(resolved.Manifest.Catalog.Skills))
 	for name := range resolved.Manifest.Catalog.Skills {
-		if strings.HasPrefix(name, toComplete) {
-			names = append(names, name)
-		}
+		candidates = append(candidates, name)
 	}
-	sort.Strings(names)
+	names := rankCompletions(candidates, toComplete)
 	catalogName := resolved.Name
 	if resolved.Manifest.Catalog.Name != "" {
 		catalogName = resolved.Manifest.Catalog.Name
@@ -398,6 +471,8 @@ func inspectCachedAddSource(manager *catalog.Manager, parsed catalog.InstallSour
 }
 
 func completeTargets(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	// Agent targets are a short, fixed list that users type from memory, so a
+	// prefix is enough; indirect matches would only add noise to it.
 	targets := append([]string{"all"}, installer.SupportedTargetNames()...)
 	completions := make([]string, 0, len(targets))
 	for _, target := range targets {

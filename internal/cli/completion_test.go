@@ -74,6 +74,73 @@ func TestAvailableSkillCompletionsReadVisibleCatalogs(t *testing.T) {
 	}
 }
 
+func TestCompletionRankingPrefersPrefixThenIndirect(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name       string
+		candidates []string
+		fragment   string
+		want       []string
+	}{
+		{
+			name:       "prefix before word start before mid-word",
+			candidates: []string{"design-taste", "task-runner", "metastasis", "taste-maker"},
+			fragment:   "tas",
+			want:       []string{"task-runner", "taste-maker", "design-taste", "metastasis"},
+		},
+		{
+			name:       "exact match first",
+			candidates: []string{"dsh-event-logs", "dsh", "analyze-dsh-event-logs"},
+			fragment:   "dsh",
+			want:       []string{"dsh", "dsh-event-logs", "analyze-dsh-event-logs"},
+		},
+		{
+			name:       "case is ignored",
+			candidates: []string{"analyze-dsh-event-logs"},
+			fragment:   "DSH",
+			want:       []string{"analyze-dsh-event-logs"},
+		},
+		{
+			name:       "one character stays prefix only",
+			candidates: []string{"alpha", "design-taste"},
+			fragment:   "t",
+			want:       []string{},
+		},
+		{
+			name:       "empty fragment lists every candidate alphabetically",
+			candidates: []string{"zeta", "alpha"},
+			fragment:   "",
+			want:       []string{"alpha", "zeta"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			if got := rankCompletions(test.candidates, test.fragment); !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("rankCompletions(%#v, %q) = %#v, want %#v", test.candidates, test.fragment, got, test.want)
+			}
+		})
+	}
+}
+
+func TestAvailableSkillCompletionsRankIndirectMatches(t *testing.T) {
+	local := writeCompletionCatalog(t, t.TempDir(), "local", map[string]string{
+		"design-taste": "skills/taste",
+		"task-runner":  "skills/task",
+		"alpha":        "skills/alpha",
+	})
+	manifest := state.NewManifest()
+	manifest.Catalogs["phillarmonic"] = state.CatalogRegistration{Source: local}
+
+	got := availableSkillCompletions(manifest, "", "tas", t.TempDir(), nil)
+	want := []string{
+		"task-runner\t[available] phillarmonic",
+		"design-taste\t[available] phillarmonic",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("indirect completions = %#v, want %#v", got, want)
+	}
+}
+
 func TestContextCompletionsUseProjectState(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Shell completion ranks indirect matches instead of filtering to prefixes, so
+  `repertoire add tas` offers `design-taste` behind the names that start with
+  `tas`. A name that starts with the fragment comes first, then one where the
+  fragment begins a word, then one that merely contains it; a single character
+  still matches only the start of a name. The ranking is visible in Zsh when a
+  `matcher-list` allows left-anchored matching (Oh My Zsh's default does), while
+  Bash and PowerShell keep to names that start with what has been typed.
+
 ### Fixed
 
 ### Security

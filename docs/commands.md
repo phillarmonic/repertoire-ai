@@ -430,6 +430,15 @@ Where a command accepts a comma-separated list, completion continues after the
 comma and does not suggest a name already on the line. Completion never clones
 or refreshes a catalog.
 
+Matches are ranked rather than prefix-only. A name that starts with the typed
+fragment comes first, then a name where the fragment begins a word (`tas`
+offers `design-taste`), then a name that merely contains it; a single
+character matches only the start of a name. Agent targets and `--format`
+values are short fixed lists and still match from the start only. The order is
+only visible where the shell keeps it: Zsh needs a `matcher-list` that allows
+left-anchored matching (Oh My Zsh sets one by default), while Bash and
+PowerShell keep to names that start with what has been typed.
+
 Enable completion for the current shell session:
 
 ```bash

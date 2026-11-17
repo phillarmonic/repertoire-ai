@@ -181,7 +181,8 @@ func completeInstalledStubs(globalScope, projectScope *bool) cobra.CompletionFun
 }
 
 func installedStubCompletions(lock state.Lock, toComplete string) []string {
-	var completions []string
+	var candidates []string
+	descriptions := map[string]string{}
 	for _, name := range sortedInstalledSkillNames(lock) {
 		root, err := intactSkillRoot(name, lock.Skills[name])
 		if err != nil {
@@ -191,17 +192,16 @@ func installedStubCompletions(lock state.Lock, toComplete string) []string {
 		if err != nil {
 			continue
 		}
-		stubNames := make([]string, 0, len(manifest.Stubs))
-		for stubName := range manifest.Stubs {
-			stubNames = append(stubNames, stubName)
-		}
-		sort.Strings(stubNames)
-		for _, stubName := range stubNames {
+		for stubName, entry := range manifest.Stubs {
 			id := name + "/" + stubName
-			if strings.HasPrefix(id, toComplete) {
-				completions = append(completions, id+"\t[stub] "+strings.TrimSpace(manifest.Stubs[stubName].Description))
-			}
+			candidates = append(candidates, id)
+			descriptions[id] = strings.TrimSpace(entry.Description)
 		}
+	}
+	ids := rankCompletions(candidates, toComplete)
+	completions := make([]string, 0, len(ids))
+	for _, id := range ids {
+		completions = append(completions, id+"\t[stub] "+descriptions[id])
 	}
 	return completions
 }
