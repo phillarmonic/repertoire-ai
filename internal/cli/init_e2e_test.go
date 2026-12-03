@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/phillarmonic/repertoire-ai/internal/state"
 )
 
 func TestInitWritesStarterManifestEndToEnd(t *testing.T) {
@@ -24,6 +26,9 @@ func TestInitWritesStarterManifestEndToEnd(t *testing.T) {
 			t.Fatalf("init output:\n%s", output)
 		}
 		content := readFileForTest(t, filepath.Join(project, "repertoire.yaml"))
+		if !strings.HasPrefix(content, "# yaml-language-server: $schema="+state.SchemaURL+"\n") {
+			t.Fatalf("fresh manifest does not start with the schema modeline:\n%s", content)
+		}
 		if !strings.Contains(content, "schema: 1") ||
 			!strings.Contains(content, "tool: https://github.com/phillarmonic/repertoire-ai") ||
 			!strings.Contains(content, "github.com/phillarmonic/ai-skills/demo:") ||
@@ -119,6 +124,77 @@ requirements:
 		output := runCommandWithEnvError(t, project, environment, binary, "init", "--global")
 		if !strings.Contains(output, "--global is not supported") {
 			t.Fatalf("global flag output:\n%s", output)
+		}
+	})
+}
+
+func TestProjectAddKeepsUnknownSkillKeys(t *testing.T) {
+	binary := testBinaryPath(t)
+	moduleRoot := filepath.Clean(filepath.Join("..", ".."))
+	runCommand(t, moduleRoot, "go", "build", "-o", binary, "./cmd/repertoire")
+
+	project, _, environment := bootstrapEnvironment(t)
+	catalogRoot := createBootstrapCatalog(t, "local", map[string]string{
+		"existing": "v1",
+		"other":    "v1",
+	})
+	manifest := `# yaml-language-server: $schema=https://phillarmonic.github.io/repertoire-ai/schema/repertoire.v1.json
+schema: 1
+catalogs:
+  local:
+    source: ` + catalogRoot + `
+skills:
+  existing:
+    catalog: local
+    scope: project
+    targets: [agents]
+    future-key: keep-me
+`
+	if err := os.WriteFile(filepath.Join(project, "repertoire.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output := runCommandWithEnv(
+		t, project, environment, binary,
+		"--project", "add", "other", "--catalog", "local", "--target", "agents", "--no-hooks",
+	)
+	if !strings.Contains(output, "added other") {
+		t.Fatalf("add output:\n%s", output)
+	}
+	saved := readFileForTest(t, filepath.Join(project, "repertoire.yaml"))
+	if !strings.Contains(saved, "future-key: keep-me") {
+		t.Fatalf("add dropped the unknown skill key:\n%s", saved)
+	}
+	if !strings.HasPrefix(saved, "# yaml-language-server: $schema=") {
+		t.Fatalf("add dropped the modeline:\n%s", saved)
+	}
+
+	t.Run("existing manifest without a modeline keeps its first line", func(t *testing.T) {
+		project, _, environment := bootstrapEnvironment(t)
+		catalogRoot := createBootstrapCatalog(t, "local", map[string]string{
+			"existing": "v1",
+			"other":    "v1",
+		})
+		manifest := `schema: 1
+catalogs:
+  local:
+    source: ` + catalogRoot + `
+skills:
+  existing:
+    catalog: local
+    scope: project
+    targets: [agents]
+`
+		if err := os.WriteFile(filepath.Join(project, "repertoire.yaml"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runCommandWithEnv(
+			t, project, environment, binary,
+			"--project", "add", "other", "--catalog", "local", "--target", "agents", "--no-hooks",
+		)
+		saved := readFileForTest(t, filepath.Join(project, "repertoire.yaml"))
+		firstLine, _, _ := strings.Cut(saved, "\n")
+		if firstLine != "schema: 1" {
+			t.Fatalf("add rewrote the first line of a manifest without a modeline:\n%s", saved)
 		}
 	})
 }

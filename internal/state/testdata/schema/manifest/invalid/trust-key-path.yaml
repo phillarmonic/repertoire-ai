@@ -1,0 +1,8 @@
+# rule: a trust key requires a path and a fingerprint
+schema: 1
+catalogs:
+  company:
+    source: https://example.test/skills.git
+    trust:
+      keys:
+        - fingerprint: ABCDEF0123456789ABCDEF0123456789ABCDEF01

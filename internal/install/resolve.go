@@ -20,6 +20,7 @@ type ResolvedSkill struct {
 	Name         string
 	Root         string
 	Digest       string
+	Version      string
 	Catalog      catalog.Materialized
 }
 
@@ -107,6 +108,7 @@ func resolveWith(
 			}
 			resolved := ResolvedSkill{
 				Name: candidate, Catalog: materialized, Root: root, Digest: digest,
+				Version:      SkillVersion(root),
 				Variants:     map[string]ResolvedVariant{},
 				Instructions: map[string][]ResolvedArtifact{},
 				Artifacts:    map[string][]ResolvedArtifact{},
@@ -252,6 +254,23 @@ func validateSkill(root, expectedName string, requireMatchingDirectory bool) err
 		return err
 	}
 	return nil
+}
+
+// SkillVersion reads the version a skill declares in its own SKILL.md.
+// validateSkill has already parsed that header, so a failure here means the
+// version alone is unavailable, which must not stop an install the rest of the
+// validation allowed.
+func SkillVersion(root string) string {
+	// #nosec G304 -- root is the resolved skill directory
+	content, err := os.ReadFile(filepath.Join(root, "SKILL.md"))
+	if err != nil {
+		return ""
+	}
+	header, err := catalog.ParseSkillFrontmatter(content)
+	if err != nil {
+		return ""
+	}
+	return header.Version
 }
 
 func catalogSkillLeaf(name string) string {

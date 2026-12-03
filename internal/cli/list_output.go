@@ -25,8 +25,21 @@ const (
 type skillListEntry struct {
 	Name    string   `json:"name"`
 	Catalog string   `json:"catalog"`
+	Version string   `json:"version,omitempty"`
 	Origin  string   `json:"origin"`
 	Targets []string `json:"targets,omitempty"`
+}
+
+// listHasVersion reports whether any entry declares a version. The column is
+// left out entirely when none does, so an unversioned list keeps its old
+// shape and its old TSV columns.
+func listHasVersion(entries []skillListEntry) bool {
+	for _, entry := range entries {
+		if entry.Version != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveSkillListFormat(value string, output io.Writer, wide bool) (skillListFormat, error) {
@@ -80,19 +93,33 @@ func writeSkillListTable(output io.Writer, entries []skillListEntry, wide, avail
 	}
 
 	table := tabwriter.NewWriter(output, 0, 4, 2, ' ', 0)
+	withVersion := listHasVersion(entries)
 	if available {
-		if _, err := fmt.Fprintln(table, "SKILL\tCATALOG"); err != nil {
+		header := "SKILL\tCATALOG"
+		if withVersion {
+			header += "\tVERSION"
+		}
+		if _, err := fmt.Fprintln(table, header); err != nil {
 			return err
 		}
 		for _, entry := range entries {
-			if _, err := fmt.Fprintf(table, "%s\t%s\n", entry.Name, entry.Catalog); err != nil {
+			line := fmt.Sprintf("%s\t%s", entry.Name, entry.Catalog)
+			if withVersion {
+				line += "\t" + entry.Version
+			}
+			if _, err := fmt.Fprintln(table, line); err != nil {
 				return err
 			}
 		}
 		return table.Flush()
 	}
 
-	if _, err := fmt.Fprintln(table, "SKILL\tCATALOG\tORIGIN\tTARGETS"); err != nil {
+	header := "SKILL\tCATALOG"
+	if withVersion {
+		header += "\tVERSION"
+	}
+	header += "\tORIGIN\tTARGETS"
+	if _, err := fmt.Fprintln(table, header); err != nil {
 		return err
 	}
 	for _, entry := range entries {
@@ -100,7 +127,12 @@ func writeSkillListTable(output io.Writer, entries []skillListEntry, wide, avail
 		if wide {
 			targets = strings.Join(entry.Targets, ",")
 		}
-		if _, err := fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", entry.Name, entry.Catalog, entry.Origin, targets); err != nil {
+		line := fmt.Sprintf("%s\t%s", entry.Name, entry.Catalog)
+		if withVersion {
+			line += "\t" + entry.Version
+		}
+		line += fmt.Sprintf("\t%s\t%s", entry.Origin, targets)
+		if _, err := fmt.Fprintln(table, line); err != nil {
 			return err
 		}
 	}
@@ -108,14 +140,18 @@ func writeSkillListTable(output io.Writer, entries []skillListEntry, wide, avail
 }
 
 func writeSkillListTSV(output io.Writer, entries []skillListEntry, available bool) error {
+	withVersion := listHasVersion(entries)
 	for _, entry := range entries {
-		if available {
-			if _, err := fmt.Fprintf(output, "%s\t%s\tavailable\n", entry.Name, entry.Catalog); err != nil {
-				return err
-			}
-			continue
+		line := fmt.Sprintf("%s\t%s", entry.Name, entry.Catalog)
+		if withVersion {
+			line += "\t" + entry.Version
 		}
-		if _, err := fmt.Fprintf(output, "%s\t%s\t%s\t%s\n", entry.Name, entry.Catalog, entry.Origin, strings.Join(entry.Targets, ",")); err != nil {
+		if available {
+			line += "\tavailable"
+		} else {
+			line += fmt.Sprintf("\t%s\t%s", entry.Origin, strings.Join(entry.Targets, ","))
+		}
+		if _, err := fmt.Fprintln(output, line); err != nil {
 			return err
 		}
 	}

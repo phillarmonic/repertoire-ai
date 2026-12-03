@@ -1,0 +1,5 @@
+# rule: a target name is kebab-case
+schema: 1
+skills:
+  github.com/phillarmonic/ai-skills/zensical:
+    targets: [Codex]

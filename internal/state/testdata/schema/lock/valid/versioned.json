@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "skills": {
+    "versioned": {
+      "origin": "declared",
+      "source": "https://github.com/phillarmonic/ai-skills.git",
+      "ref": "main",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "digest": "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
+      "catalog": "phillarmonic",
+      "version": "1.4.0",
+      "targets": ["agents"],
+      "locations": ["/home/andy/.agents/skills/versioned"],
+      "declared": true
+    }
+  },
+  "projects": {
+    "/home/andy/project": {
+      "versioned": {
+        "catalog": "phillarmonic",
+        "version": "1.4.0",
+        "source": "https://github.com/phillarmonic/ai-skills.git",
+        "ref": "main",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "targets": ["agents"]
+      }
+    }
+  }
+}

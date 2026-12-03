@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "skills": {
+    "pending-bootstrap": {
+      "origin": "bootstrap",
+      "source": "",
+      "commit": "",
+      "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "catalog": "",
+      "targets": null,
+      "locations": null,
+      "declared": false
+    }
+  }
+}

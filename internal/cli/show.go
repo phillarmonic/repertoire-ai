@@ -25,6 +25,7 @@ const (
 type skillShowView struct {
 	Name         string            `json:"name"`
 	Catalog      string            `json:"catalog"`
+	Version      string            `json:"version,omitempty"`
 	Source       string            `json:"source"`
 	Ref          string            `json:"ref"`
 	Commit       string            `json:"commit"`
@@ -103,6 +104,7 @@ func buildSkillShowView(
 	view := skillShowView{
 		Name:         name,
 		Catalog:      entry.Catalog,
+		Version:      entry.Version,
 		Source:       catalog.RedactSource(entry.Source),
 		Ref:          entry.Ref,
 		Commit:       entry.Commit,
@@ -242,6 +244,13 @@ func writeSkillShowTable(output io.Writer, view skillShowView) error {
 	rows := [][2]string{
 		{"SKILL", view.Name},
 		{"CATALOG", view.Catalog},
+	}
+	// The version line appears only for a skill that declares one, so the
+	// table is byte-identical to before for every other skill.
+	if view.Version != "" {
+		rows = append(rows, [2]string{"VERSION", view.Version})
+	}
+	rows = append(rows, [][2]string{
 		{"SOURCE", view.Source},
 		{"REF", view.Ref},
 		{"COMMIT", view.Commit},
@@ -250,7 +259,7 @@ func writeSkillShowTable(output io.Writer, view skillShowView) error {
 		{"HOOKS", strconv.FormatBool(view.Hooks)},
 		{"LOOSE", strconv.FormatBool(view.Loose)},
 		{"CACHE", view.CatalogCache},
-	}
+	}...)
 	for _, row := range rows {
 		if _, err := fmt.Fprintf(table, "%s\t%s\n", row[0], row[1]); err != nil {
 			return err
@@ -287,6 +296,11 @@ func writeSkillShowTSV(output io.Writer, view skillShowView) error {
 	rows := [][2]string{
 		{"name", view.Name},
 		{"catalog", view.Catalog},
+	}
+	if view.Version != "" {
+		rows = append(rows, [2]string{"version", view.Version})
+	}
+	rows = append(rows, [][2]string{
 		{"source", view.Source},
 		{"ref", view.Ref},
 		{"commit", view.Commit},
@@ -295,7 +309,7 @@ func writeSkillShowTSV(output io.Writer, view skillShowView) error {
 		{"hooks", strconv.FormatBool(view.Hooks)},
 		{"loose", strconv.FormatBool(view.Loose)},
 		{"catalog_cache", view.CatalogCache},
-	}
+	}...)
 	for _, row := range rows {
 		if _, err := fmt.Fprintf(output, "%s\t%s\n", row[0], row[1]); err != nil {
 			return err

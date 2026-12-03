@@ -90,6 +90,92 @@ func TestWriteAvailableSkillListTableOmitsRedundantStatus(t *testing.T) {
 	}
 }
 
+// A list with at least one version prints a version column after the catalog
+// in the table, in TSV, and as an omitted-when-empty JSON key.
+func TestWriteSkillListPrintsTheVersionColumn(t *testing.T) {
+	entries := []skillListEntry{
+		{Name: "demo", Catalog: "local", Version: "1.4.0", Origin: "declared", Targets: []string{"codex"}},
+		{Name: "plain", Catalog: "local", Origin: "ad-hoc", Targets: []string{"codex"}},
+	}
+
+	var installedTable bytes.Buffer
+	if err := writeSkillList(&installedTable, entries, skillListFormatTable, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(installedTable.String(), "VERSION") || !strings.Contains(installedTable.String(), "1.4.0") {
+		t.Fatalf("installed table missing the version column:\n%s", installedTable.String())
+	}
+
+	var installedTSV bytes.Buffer
+	if err := writeSkillList(&installedTSV, entries, skillListFormatTSV, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(installedTSV.String(), "demo\tlocal\t1.4.0\tdeclared\tcodex\n") {
+		t.Fatalf("installed TSV missing the version:\n%s", installedTSV.String())
+	}
+	if !strings.Contains(installedTSV.String(), "plain\tlocal\t\tad-hoc\tcodex\n") {
+		t.Fatalf("unversioned row is misaligned:\n%s", installedTSV.String())
+	}
+
+	var availableTable bytes.Buffer
+	if err := writeSkillList(&availableTable, entries, skillListFormatTable, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(availableTable.String(), "VERSION") || !strings.Contains(availableTable.String(), "1.4.0") {
+		t.Fatalf("available table missing the version column:\n%s", availableTable.String())
+	}
+
+	var availableTSV bytes.Buffer
+	if err := writeSkillList(&availableTSV, entries, skillListFormatTSV, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(availableTSV.String(), "demo\tlocal\t1.4.0\tavailable\n") {
+		t.Fatalf("available TSV missing the version:\n%s", availableTSV.String())
+	}
+
+	var encoded bytes.Buffer
+	if err := writeSkillList(&encoded, entries, skillListFormatJSON, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(encoded.String(), `"version":"1.4.0"`) {
+		t.Fatalf("JSON missing the version:\n%s", encoded.String())
+	}
+	if strings.Count(encoded.String(), `"version"`) != 1 {
+		t.Fatalf("JSON wrote a version key for an unversioned entry:\n%s", encoded.String())
+	}
+}
+
+// With no version anywhere the output keeps the pre-change columns and bytes.
+func TestWriteSkillListOmitsVersionColumnWhenAbsent(t *testing.T) {
+	entries := []skillListEntry{{
+		Name: "demo", Catalog: "local", Origin: "declared", Targets: []string{"codex"},
+	}}
+
+	var table bytes.Buffer
+	if err := writeSkillList(&table, entries, skillListFormatTable, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(table.String(), "VERSION") {
+		t.Fatalf("unversioned table gained a version column:\n%s", table.String())
+	}
+
+	var tsv bytes.Buffer
+	if err := writeSkillList(&tsv, entries, skillListFormatTSV, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := tsv.String(); got != "demo\tlocal\tdeclared\tcodex\n" {
+		t.Fatalf("unversioned installed TSV changed: %q", got)
+	}
+
+	var available bytes.Buffer
+	if err := writeSkillList(&available, entries, skillListFormatTSV, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := available.String(); got != "demo\tlocal\tavailable\n" {
+		t.Fatalf("unversioned available TSV changed: %q", got)
+	}
+}
+
 func TestWriteSkillListJSON(t *testing.T) {
 	entries := []skillListEntry{{
 		Name: "demo", Catalog: "local", Origin: "declared", Targets: []string{"codex"},

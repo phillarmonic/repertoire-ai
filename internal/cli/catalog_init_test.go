@@ -29,6 +29,10 @@ func TestCatalogInitScaffoldsLoadableCatalog(t *testing.T) {
 		}
 	}
 
+	manifestContent := readFileForTest(t, filepath.Join(root, "repertoire.yaml"))
+	if !strings.HasPrefix(manifestContent, "# yaml-language-server: $schema="+state.SchemaURL+"\n") {
+		t.Fatalf("catalog manifest does not start with the schema modeline:\n%s", manifestContent)
+	}
 	manifest, err := state.LoadManifest(filepath.Join(root, "repertoire.yaml"))
 	if err != nil {
 		t.Fatal(err)

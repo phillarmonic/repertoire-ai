@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "skills": {
+    "demo": {
+      "source": "https://example.test/skills.git",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "catalog": "example",
+      "targets": ["codex"],
+      "locations": ["/home/andy/.codex/skills/demo"],
+      "declared": true
+    }
+  }
+}

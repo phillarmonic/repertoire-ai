@@ -1,0 +1,9 @@
+# rule: a trust fingerprint is 40 hexadecimal characters
+schema: 1
+catalogs:
+  company:
+    source: git@github.com:example/company-skills.git
+    trust:
+      keys:
+        - path: keys/company.asc
+          fingerprint: ABCDEF

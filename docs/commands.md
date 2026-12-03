@@ -192,9 +192,11 @@ repertoire list --available --catalog phillarmonic
 ```
 
 The default view is a compact table of installed skills with their catalog,
-whether they were declared or installed ad hoc, and a target summary; `--wide`
-shows every target. `--available` refreshes catalogs and lists the skills
-they offer, optionally limited to one catalog.
+version, whether they were declared or installed ad hoc, and a target summary;
+`--wide` shows every target. `--available` refreshes catalogs and lists the
+skills they offer, optionally limited to one catalog. A skill's version comes
+from `metadata.version` in its `SKILL.md`, and the version column is left out
+when no listed skill declares one.
 
 Output is a table in a terminal and headerless TSV when redirected, so it is
 safe to pipe. Force a format with `--format table`, `--format tsv`, or
@@ -208,11 +210,12 @@ repertoire show code-reviewer,graphify
 repertoire show code-reviewer --format json
 ```
 
-Prints the catalog, redacted source, ref, resolved commit, content digest,
-whether the skill is declared or ad hoc, the hooks choice, and one row per
-target with the installed path and status (`intact`, `modified`, or
-`missing`). A loose catalog is marked as such. If the catalog cache is
-absent, lock data still prints and `catalog_cache` is `absent`.
+Prints the catalog, the skill's own version when it declares one, redacted
+source, ref, resolved commit, content digest, whether the skill is declared or
+ad hoc, the hooks choice, and one row per target with the installed path and
+status (`intact`, `modified`, or `missing`). A loose catalog is marked as such.
+If the catalog cache is absent, lock data still prints and `catalog_cache` is
+`absent`.
 
 `--format` is the same as `list`: table in a terminal, TSV when redirected,
 or `--format json` for a single object scripts can parse. A comma-separated

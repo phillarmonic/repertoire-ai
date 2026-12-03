@@ -1,0 +1,6 @@
+# rule: a requirement does not repeat a target
+schema: 1
+requirements:
+  code-reviewer:
+    catalog: company
+    targets: [codex, codex]

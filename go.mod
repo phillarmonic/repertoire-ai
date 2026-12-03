@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/goccy/go-yaml v1.19.2
+	github.com/google/jsonschema-go v0.4.3
 	github.com/spf13/cobra v1.10.1
 )
 

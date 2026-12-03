@@ -1,0 +1,23 @@
+schema: 1
+tool: https://github.com/phillarmonic/repertoire-ai
+catalogs:
+  company:
+    source: git@github.com:example/company-skills.git
+    ref: main
+skills:
+  github.com/phillarmonic/ai-skills/zensical:
+    scope: global
+    targets: [codex, claude]
+  shared-helpers:
+    catalog: company
+    scope: project
+    targets: [agents]
+    hooks: true
+  empty-entry: {}
+requirements:
+  code-reviewer:
+    catalog: company
+    targets: [codex]
+    hooks: true
+  github.com/example/company-skills/docs-writer:
+    catalog: company

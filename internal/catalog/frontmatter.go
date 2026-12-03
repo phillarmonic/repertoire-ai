@@ -12,6 +12,10 @@ import (
 type SkillFrontmatter struct {
 	Name        string `yaml:"name"`
 	Description string `yaml:"description"`
+	// Version is the skill's own version from the metadata map, when it is a
+	// scalar. It is derived from metadata.version, so it is never written back
+	// as a top-level key.
+	Version string `yaml:"-"`
 	// ArgumentHint describes the arguments the skill takes, in the same
 	// convention. Its presence is what says the skill expects to be invoked
 	// with input.
@@ -35,6 +39,7 @@ type SkillFrontmatter struct {
 type rawFrontmatter struct {
 	DisableModelInvocation any    `yaml:"disable-model-invocation"`
 	ArgumentHint           any    `yaml:"argument-hint"`
+	Metadata               any    `yaml:"metadata"`
 	Name                   string `yaml:"name"`
 	Description            string `yaml:"description"`
 }
@@ -53,9 +58,40 @@ func ParseSkillFrontmatter(content []byte) (SkillFrontmatter, error) {
 	return SkillFrontmatter{
 		Name:                   raw.Name,
 		Description:            raw.Description,
+		Version:                metadataVersion(raw.Metadata),
 		DisableModelInvocation: truthy(raw.DisableModelInvocation),
 		ArgumentHint:           hintText(raw.ArgumentHint),
 	}, nil
+}
+
+// metadataVersion reads metadata.version as text. The Agent Skills
+// specification puts arbitrary metadata in a map, so the value may be written
+// as a string or as a bare number. A metadata block that is not a map is
+// ignored: it is not this field's shape, and it must not fail the skill.
+func metadataVersion(metadata any) string {
+	switch typed := metadata.(type) {
+	case map[string]any:
+		return versionText(typed["version"])
+	case map[any]any:
+		return versionText(typed["version"])
+	default:
+		return ""
+	}
+}
+
+// versionText renders a scalar version as its text. Anything that is not a
+// string or a number is empty.
+func versionText(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return strings.TrimSpace(typed)
+	case int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64,
+		float32, float64:
+		return fmt.Sprint(typed)
+	default:
+		return ""
+	}
 }
 
 // truthy reads a flag that may be written as a boolean or as text. Anything

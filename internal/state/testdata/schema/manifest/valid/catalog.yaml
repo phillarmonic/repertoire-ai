@@ -1,0 +1,36 @@
+schema: 1
+tool: https://github.com/phillarmonic/repertoire-ai
+requires:
+  repertoire: v1.4.0
+catalog:
+  name: company-skills
+  description: A full catalog with variants, instructions, and artifacts.
+  skills:
+    zensical:
+      path: skills/zensical
+    graphify:
+      path: skills/graphify
+      variants:
+        codex: platforms/codex
+        claude: platforms/claude
+      instructions:
+        codex:
+          - id: guidance
+            source: pointers/agents.md
+            destination: AGENTS.md
+            mode: markdown-section
+      artifacts:
+        codex:
+          - id: hooks
+            source: project-files/codex-hooks.json
+            destination: .codex/hooks.json
+            mode: json-merge
+          - id: hook-check
+            source: scripts/hook-check.sh
+            destination: .codex/hook-check.sh
+            mode: copy
+            executable: true
+    docs/nested:
+      path: skills/docs
+      variants:
+        all: platforms/all

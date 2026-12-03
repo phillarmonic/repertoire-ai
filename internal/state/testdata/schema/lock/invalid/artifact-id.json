@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "skills": {
+    "demo": {
+      "source": "https://example.test/skills.git",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "catalog": "example",
+      "targets": ["codex"],
+      "locations": ["/home/andy/.codex/skills/demo"],
+      "declared": true,
+      "artifacts": [
+        {
+          "id": "Bad Id",
+          "target": "codex",
+          "destination": "/home/andy/project/.codex/hooks.json",
+          "mode": "copy",
+          "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    }
+  }
+}

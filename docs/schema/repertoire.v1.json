@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://phillarmonic.github.io/repertoire-ai/schema/repertoire.v1.json",
+  "title": "repertoire.yaml manifest",
+  "description": "Editor schema for a repertoire.yaml document with schema 1. It covers a published catalog, catalog registrations, project bootstrap skills, declared requirements, and the minimum Repertoire version. Resolution rules a schema cannot express stay with the loader: an unqualified skill name prefers the built-in phillarmonic catalog, an ambiguous short name is an error that lists every match, a source-qualified ID selects one catalog source, and catalog-relative paths are cleaned before they are checked. The binary keeps keys it does not define so an older release can read and save a newer manifest; this editor schema flags them so a typo is visible.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": 1,
+      "default": 1,
+      "description": "Manifest schema version. A document without the key is treated as version 1. Repertoire refuses any other value instead of writing a shape it does not understand."
+    },
+    "tool": {
+      "type": "string",
+      "description": "Informational marker written as the project repository URL. It does not affect validation or installation."
+    },
+    "requires": {
+      "$ref": "#/$defs/requires"
+    },
+    "catalog": {
+      "$ref": "#/$defs/catalog"
+    },
+    "catalogs": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/registration"
+      },
+      "description": "Named catalog sources this manifest registers. A registration name is the name commands and requirements use."
+    },
+    "skills": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/skillReference"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/bootstrapSkill"
+      },
+      "description": "Skills a contributor needs in this project. A key is a skill name or a source-qualified ID of the form {catalog-host-and-path}/{skill-name}."
+    },
+    "requirements": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/skillReference"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/requirement"
+      },
+      "description": "Skills this project requires, written by repertoire --project add. A key is a skill name or a source-qualified ID."
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "A kebab-case name: 1-64 lowercase letters, digits, or single hyphens between groups. It cannot start or end with a hyphen and cannot contain two hyphens in a row."
+    },
+    "skillReference": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^(?:[a-z0-9]+(?:-[a-z0-9]+)*|[^\\s]+/[a-z0-9]+(?:-[a-z0-9]+)*)$",
+      "description": "Either a kebab-case skill name or a source-qualified ID whose final segment is the skill name, such as github.com/phillarmonic/ai-skills/zensical. The namespace before the final slash is the catalog source and must not contain whitespace."
+    },
+    "catalogSkillName": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$",
+      "description": "A catalog skill key: kebab-case names separated by slashes. A slash groups skills and the final segment is the skill name."
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "An agent target name such as codex, claude, or antigravity-windows. The loader accepts the targets it knows about, and the special target all applies to every selected target. The schema validates the shape only, so a new target needs no schema change."
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^/]",
+      "not": {
+        "anyOf": [
+          {
+            "pattern": "(^|/)\\.\\.(/|$)"
+          },
+          {
+            "pattern": "^[.]$"
+          }
+        ]
+      },
+      "description": "A contained relative path with forward slashes. The loader cleans the path before checking it, so ./skill and a trailing slash are accepted there, while this schema keeps the simple form: no absolute path, no path segment that is exactly .., and no bare dot."
+    },
+    "semanticVersion": {
+      "type": "string",
+      "pattern": "^v?[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "A semantic version with an optional leading v, optional prerelease, and optional build metadata, such as 1.4.0 or v2.0.0-rc.1.",
+      "examples": ["1.4.0", "v2.0.0-rc.1"]
+    },
+    "requires": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repertoire": {
+          "$ref": "#/$defs/semanticVersion",
+          "description": "The oldest Repertoire release allowed to read this manifest. A release older than the requirement stops every command that reads the manifest before it changes state. A development or source build always satisfies it."
+        }
+      },
+      "description": "Minimum reader version for this manifest. The manifest schema stays at 1 because every new key here is optional."
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "skills"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "description": {
+          "type": "string"
+        },
+        "skills": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/catalogSkillName"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/skillEntry"
+          },
+          "description": "The skills this catalog publishes, keyed by logical skill name. A catalog must declare at least one skill."
+        }
+      },
+      "description": "The catalog this repository publishes. A skill key is the logical name users install; the loader checks that the SKILL.md frontmatter name in the selected directory matches that key, which the schema cannot see."
+    },
+    "skillEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/relativePath",
+          "description": "The skill directory inside the catalog, relative to the catalog root. Its SKILL.md frontmatter name must match the skill key."
+        },
+        "variants": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/target"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/relativePath"
+          },
+          "description": "Per-target package directories, keyed by target name. The default path is used when a selected target has no variant."
+        },
+        "instructions": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/target"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/artifactEntry"
+            }
+          },
+          "description": "Always-on project pointers or rules, keyed by target name. They are installed independently of the hooks setting."
+        },
+        "artifacts": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/target"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/artifactEntry"
+            }
+          },
+          "description": "Optional hooks, plugins, and integration configuration, keyed by target name. The loader refuses an artifact id that repeats an instruction id for the same target, which needs both maps and cannot be expressed here."
+        }
+      },
+      "description": "One logical skill in a published catalog. The default path is required and is used when a target has no variant."
+    },
+    "artifactEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source", "destination", "mode"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/name"
+        },
+        "source": {
+          "$ref": "#/$defs/relativePath",
+          "description": "The source file inside the catalog."
+        },
+        "destination": {
+          "$ref": "#/$defs/relativePath",
+          "description": "The destination inside the project or home-directory agent root."
+        },
+        "mode": {
+          "enum": ["copy", "markdown-section", "json-merge"],
+          "description": "copy owns the whole file, markdown-section replaces a marked section and keeps the rest, and json-merge adds keys and array entries while keeping unrelated configuration."
+        },
+        "executable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Mark a copied hook script executable. Only copy mode can set it."
+        }
+      },
+      "if": {
+        "required": ["executable"],
+        "properties": {
+          "executable": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "mode": {
+            "const": "copy"
+          }
+        }
+      },
+      "description": "One managed project file. An id must be unique per target across instructions and artifacts; the loader enforces that across both maps."
+    },
+    "registration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*://[^/@]*@"
+          },
+          "description": "A Git URL, an SSH shorthand such as git@github.com:example/skills.git, or a local path. Embedded credentials are refused; use the system Git credential helper or an SSH agent instead."
+        },
+        "ref": {
+          "type": "string",
+          "description": "A branch, tag, or full commit hash. An omitted ref tracks the remote default branch. Named branches advance during updates; tags and commit hashes stay fixed."
+        },
+        "trust": {
+          "$ref": "#/$defs/trust"
+        }
+      },
+      "description": "One named catalog source. A registration with no trust block loads and installs as before."
+    },
+    "trust": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["keys"],
+      "properties": {
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/trustKey"
+          },
+          "description": "The armored public keys allowed to sign for this catalog. Any one of them may sign."
+        }
+      },
+      "description": "Public keys that must vouch for this catalog's commit and each skill digest. When present, git verify-commit runs against a temporary keyring."
+    },
+    "trustKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "fingerprint"],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/relativePath",
+          "description": "The armored public key file, relative to the directory that contains the manifest."
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{40}$",
+          "description": "The 40-hex-digit fingerprint the key file must match before it is imported."
+        }
+      },
+      "description": "One armored public key file and the fingerprint it must match. The loader checks the file's fingerprint itself; the schema checks the fingerprint's shape."
+    },
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["catalog"],
+      "properties": {
+        "catalog": {
+          "$ref": "#/$defs/name",
+          "description": "The catalog that defines the skill. It must be registered in this manifest or resolve to the built-in phillarmonic catalog at install time."
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/target"
+          },
+          "uniqueItems": true,
+          "description": "Agent targets to install for. Omit it to let agent detection choose for the scope."
+        },
+        "hooks": {
+          "type": "boolean",
+          "default": false,
+          "description": "Install optional managed project artifacts with this requirement."
+        }
+      },
+      "description": "One skill this project requires. repertoire --project add writes this entry; a fresh clone installs it with bootstrap or install."
+    },
+    "bootstrapSkill": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "catalog": {
+          "$ref": "#/$defs/name",
+          "description": "The catalog that defines the skill. An omitted catalog uses unqualified resolution for a short name, or the source-qualified ID's own catalog source."
+        },
+        "scope": {
+          "enum": ["project", "global"],
+          "default": "global",
+          "description": "Where the skill installs. project writes into this worktree; global installs under the user's home directory."
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/target"
+          },
+          "uniqueItems": true,
+          "description": "Agent targets to install for. Omit it to let agent detection choose for the scope."
+        },
+        "hooks": {
+          "type": "boolean",
+          "default": false,
+          "description": "Install catalog-declared hooks and optional integrations. With global scope they are still managed in this worktree."
+        }
+      },
+      "description": "One skill a contributor needs, declared in the top-level skills section. Every key is optional; an empty entry installs globally with detected targets."
+    }
+  }
+}

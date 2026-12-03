@@ -17,6 +17,7 @@ manifest. The entry holds:
 | Field | What it is |
 | --- | --- |
 | `catalog` | The name the catalog was registered under |
+| `version` | The skill's own version from `metadata.version` in its `SKILL.md`, omitted when it declares none |
 | `source` | The catalog's Git URL or local path |
 | `commit` | The catalog commit the skill came from, empty for a loose local directory |
 | `digest` | The content digest of the skill as published |
@@ -54,6 +55,23 @@ A shortened entry, from a project that installed two targets:
 
 Paths shortened and hashes truncated for readability. Commit the file. It is the
 record of what the team agreed to run.
+
+## Editor schema
+
+The lock has a published JSON Schema at
+`https://phillarmonic.github.io/repertoire-ai/schema/repertoire-lock.v1.json`.
+Repertoire writes the lock, so it carries no `$schema` key and every document is
+treated as version `1`. Validate it with `check-jsonschema`:
+
+```bash
+uvx check-jsonschema \
+  --schemafile https://phillarmonic.github.io/repertoire-ai/schema/repertoire-lock.v1.json \
+  repertoire.lock.json
+```
+
+The schema is stricter than the binary: it rejects unknown keys so a typo is
+visible, while the loader reads the fields it knows and keeps the file at
+version `1`. A reader refuses a lock whose `schema` is any other value.
 
 ## What the digest covers
 

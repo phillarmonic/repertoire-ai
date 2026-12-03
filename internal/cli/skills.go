@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -163,7 +164,7 @@ func newSkillCommands(globalScope, projectScope, force, dryRun *bool, overrideFl
 				for _, name := range names {
 					entry := lock.Skills[name]
 					entries = append(entries, skillListEntry{
-						Name: name, Catalog: entry.Catalog,
+						Name: name, Catalog: entry.Catalog, Version: entry.Version,
 						Origin: entry.EffectiveOrigin(), Targets: entry.Targets,
 					})
 				}
@@ -173,7 +174,7 @@ func newSkillCommands(globalScope, projectScope, force, dryRun *bool, overrideFl
 			if err != nil {
 				return err
 			}
-			type availableSkill struct{ name, catalog string }
+			type availableSkill struct{ name, catalog, version string }
 			var skills []availableSkill
 			for _, source := range catalog.Sources(manifest) {
 				if listCatalog != "" && source.Name != listCatalog {
@@ -191,8 +192,11 @@ func newSkillCommands(globalScope, projectScope, force, dryRun *bool, overrideFl
 				if resolved.Loose {
 					catalogName += " (loose)"
 				}
-				for name := range resolved.Manifest.Catalog.Skills {
-					skills = append(skills, availableSkill{name: name, catalog: catalogName})
+				for name, entry := range resolved.Manifest.Catalog.Skills {
+					root := filepath.Join(resolved.Root, filepath.FromSlash(entry.Path))
+					skills = append(skills, availableSkill{
+						name: name, catalog: catalogName, version: installer.SkillVersion(root),
+					})
 				}
 			}
 			sort.Slice(skills, func(i, j int) bool {
@@ -204,7 +208,7 @@ func newSkillCommands(globalScope, projectScope, force, dryRun *bool, overrideFl
 			entries := make([]skillListEntry, 0, len(skills))
 			for _, skill := range skills {
 				entries = append(entries, skillListEntry{
-					Name: skill.name, Catalog: skill.catalog, Origin: "available",
+					Name: skill.name, Catalog: skill.catalog, Version: skill.version, Origin: "available",
 				})
 			}
 			return writeSkillList(command.OutOrStdout(), entries, format, listWide, true)
@@ -561,7 +565,8 @@ func installManaged(
 	source := catalog.RedactSource(resolved.Catalog.Registration.Source)
 	lock.Skills[name] = state.LockSkill{
 		Catalog: resolved.Catalog.Name, Source: source, Ref: resolved.Catalog.Registration.Ref,
-		Commit: resolved.Catalog.Commit, Digest: resolved.Digest, TargetDigests: targetDigests,
+		Version: resolved.Version,
+		Commit:  resolved.Catalog.Commit, Digest: resolved.Digest, TargetDigests: targetDigests,
 		Targets: targetNames, Locations: locations, Artifacts: artifacts, Commands: commands,
 		Instructions: instructionsEnabled, Hooks: hooksEnabled,
 		Declared: origin == state.LockOriginDeclared, Origin: origin,

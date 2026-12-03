@@ -4,7 +4,7 @@
 
 version: 2.0
 
-project "repertoire-ai" version "1.12.1":
+project "repertoire-ai" version "1.13.0":
 	requires tools:
 		go >= "1.27"
 		golangci-lint provision
@@ -74,6 +74,17 @@ task "ci" mode "ci" means "Run all required project checks":
 	call task "build"
 	call task "sec"
 	call task "docs:build"
+
+task "dogfood" means "Install the catalog skill in an isolated home and assert its version":
+	requires tools:
+		go
+		uv
+	run "bash scripts/dogfood-catalog.sh"
+
+task "compat" means "Prove the previous release reads the updated catalog and manifests":
+	requires tools:
+		go
+	run "bash scripts/compat-previous-release.sh"
 
 task "changelog" means "Generates the changelog for the project":
     given $version as string matching semver_optional_v

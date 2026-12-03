@@ -884,3 +884,54 @@ func TestInstallCommandsIsIdempotent(t *testing.T) {
 		t.Fatal("expected an unmanaged command file to be refused")
 	}
 }
+
+// The version is the skill's own, read from the default SKILL.md rather than a
+// target variant, and it is empty when the skill declares none.
+func TestResolveCarriesTheSkillVersion(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for name, metadata := range map[string]string{
+		"versioned": "metadata:\n  version: \"1.4.0\"\n",
+		"plain":     "",
+	} {
+		dir := filepath.Join(root, "skills", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		content := "---\nname: " + name + "\ndescription: Test\n" + metadata + "---\n"
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	catalogManifest := state.NewManifest()
+	catalogManifest.Catalog = &state.CatalogDefinition{
+		Name: "local",
+		Skills: map[string]state.SkillEntry{
+			"versioned": {Path: "skills/versioned"},
+			"plain":     {Path: "skills/plain"},
+		},
+	}
+	if err := state.SaveManifest(filepath.Join(root, "repertoire.yaml"), catalogManifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest := state.NewManifest()
+	manifest.Catalogs["local"] = state.CatalogRegistration{Source: root}
+	manager, err := catalog.NewManager(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := Resolve(manager, manifest, "versioned", "local", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Version != "1.4.0" {
+		t.Fatalf("version = %q, want 1.4.0", resolved.Version)
+	}
+	resolved, err = Resolve(manager, manifest, "plain", "local", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Version != "" {
+		t.Fatalf("plain version = %q, want empty", resolved.Version)
+	}
+}

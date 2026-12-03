@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://phillarmonic.github.io/repertoire-ai/schema/repertoire.v1.json
 schema: 1
 tool: https://github.com/phillarmonic/repertoire-ai
 skills:

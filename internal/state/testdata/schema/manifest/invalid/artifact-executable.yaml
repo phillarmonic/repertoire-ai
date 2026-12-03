@@ -1,0 +1,14 @@
+# rule: only a copy artifact can be executable
+schema: 1
+catalog:
+  name: company-skills
+  skills:
+    zensical:
+      path: skills/zensical
+      artifacts:
+        codex:
+          - id: hooks
+            source: project-files/hooks.json
+            destination: .codex/hooks.json
+            mode: json-merge
+            executable: true

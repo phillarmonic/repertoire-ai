@@ -1,0 +1,7 @@
+# rule: a catalog name is kebab-case
+schema: 1
+catalog:
+  name: Company_Skills
+  skills:
+    zensical:
+      path: skills/zensical

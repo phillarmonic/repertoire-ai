@@ -53,6 +53,87 @@ func TestWriteSkillShowTableListsIntegrity(t *testing.T) {
 	}
 }
 
+// A skill that declares metadata.version gets a version line right after the
+// catalog in both the table and the TSV, and the same value in JSON.
+func TestWriteSkillShowPrintsTheVersion(t *testing.T) {
+	t.Parallel()
+	view := sampleShowView()
+	view.Version = "1.4.0"
+
+	var table bytes.Buffer
+	if err := writeSkillShow(&table, view, skillListFormatTable); err != nil {
+		t.Fatal(err)
+	}
+	result := table.String()
+	if !strings.Contains(result, "VERSION") || !strings.Contains(result, "1.4.0") {
+		t.Fatalf("table missing the version line:\n%s", result)
+	}
+	catalogIndex := strings.Index(result, "CATALOG")
+	versionIndex := strings.Index(result, "VERSION")
+	sourceIndex := strings.Index(result, "SOURCE")
+	if catalogIndex > versionIndex || versionIndex > sourceIndex {
+		t.Fatalf("version line is not after the catalog:\n%s", result)
+	}
+
+	var tsv bytes.Buffer
+	if err := writeSkillShow(&tsv, view, skillListFormatTSV); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(tsv.String(), "version\t1.4.0\n") {
+		t.Fatalf("TSV missing the version line:\n%s", tsv.String())
+	}
+
+	var encoded bytes.Buffer
+	if err := writeSkillShow(&encoded, view, skillListFormatJSON); err != nil {
+		t.Fatal(err)
+	}
+	var decoded skillShowView
+	if err := json.Unmarshal(encoded.Bytes(), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Version != "1.4.0" {
+		t.Fatalf("JSON version = %q", decoded.Version)
+	}
+}
+
+// A skill without a version prints exactly what the command printed before
+// the field existed. The literals are the pre-change output for sampleShowView.
+func TestWriteSkillShowWithoutVersionMatchesThePreviousOutput(t *testing.T) {
+	t.Parallel()
+	view := sampleShowView()
+
+	var table bytes.Buffer
+	if err := writeSkillShow(&table, view, skillListFormatTable); err != nil {
+		t.Fatal(err)
+	}
+	wantTable := `SKILL    demo
+CATALOG  local
+SOURCE   /catalogs/local
+REF      main
+COMMIT   abc123
+DIGEST   deadbeef
+ORIGIN   declared
+HOOKS    true
+LOOSE    true
+CACHE    present
+TARGET   PATH                          STATUS
+agents   /project/.agents/skills/demo  intact
+codex    /project/.codex/skills/demo   modified
+`
+	if table.String() != wantTable {
+		t.Fatalf("unversioned table changed:\n%s", table.String())
+	}
+
+	var tsv bytes.Buffer
+	if err := writeSkillShow(&tsv, view, skillListFormatTSV); err != nil {
+		t.Fatal(err)
+	}
+	wantTSV := "name\tdemo\ncatalog\tlocal\nsource\t/catalogs/local\nref\tmain\ncommit\tabc123\ndigest\tdeadbeef\norigin\tdeclared\nhooks\ttrue\nloose\ttrue\ncatalog_cache\tpresent\ntarget\tagents\t/project/.agents/skills/demo\tintact\ntarget\tcodex\t/project/.codex/skills/demo\tmodified\n"
+	if tsv.String() != wantTSV {
+		t.Fatalf("unversioned TSV changed:\n%s", tsv.String())
+	}
+}
+
 func TestWriteSkillShowsMultipleSkills(t *testing.T) {
 	t.Parallel()
 	first := sampleShowView()
@@ -122,7 +203,7 @@ func TestBuildSkillShowViewReportsPerTargetIntegrity(t *testing.T) {
 	manifest.Catalogs["local"] = state.CatalogRegistration{Source: catalogRoot}
 	lock := state.NewLock()
 	lock.Skills["demo"] = state.LockSkill{
-		Catalog: "local", Source: catalogRoot, Commit: "abc123", Digest: digest,
+		Catalog: "local", Version: "1.4.0", Source: catalogRoot, Commit: "abc123", Digest: digest,
 		Origin: state.LockOriginDeclared, Declared: true,
 		Targets:       []string{"agents", "codex"},
 		Locations:     []string{agentsPath, codexPath},
@@ -138,6 +219,9 @@ func TestBuildSkillShowViewReportsPerTargetIntegrity(t *testing.T) {
 	}
 	if view.Origin != "declared" || view.CatalogCache != showCachePresent || view.Loose {
 		t.Fatalf("view = %+v", view)
+	}
+	if view.Version != "1.4.0" {
+		t.Fatalf("view version = %q", view.Version)
 	}
 	if len(view.Targets) != 2 {
 		t.Fatalf("targets = %+v", view.Targets)
