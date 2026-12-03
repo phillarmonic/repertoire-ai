@@ -32,7 +32,7 @@ func runInit(command *cobra.Command, globalFlag, force, dryRun bool, overrideFla
 	if err != nil {
 		return err
 	}
-	manifest, err := state.LoadManifest(projectScope.ManifestPath)
+	manifest, err := loadManifest(projectScope.ManifestPath)
 	if err != nil {
 		return err
 	}
@@ -64,6 +64,9 @@ func runInit(command *cobra.Command, globalFlag, force, dryRun bool, overrideFla
 			_, _ = fmt.Fprintf(out, "would create %s\n", filepath.Base(projectScope.ManifestPath))
 		}
 		return nil
+	}
+	if !manifestExists {
+		manifest.SetHeader(state.NewManifestHeader())
 	}
 	if err := state.SaveManifest(projectScope.ManifestPath, manifest); err != nil {
 		return err

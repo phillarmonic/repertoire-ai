@@ -44,10 +44,10 @@ type Env struct {
 	ProjectLock     state.Lock
 	GlobalLock      state.Lock
 	ProjectRoot     string
-	ProjectManifest state.Manifest
-	GlobalManifest  state.Manifest
 	ProjectScope    state.Scope
 	GlobalScope     state.Scope
+	ProjectManifest state.Manifest
+	GlobalManifest  state.Manifest
 	HasProject      bool
 }
 

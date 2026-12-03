@@ -27,6 +27,15 @@ report the version, short commit, and a human-readable UTC build time:
 repertoire version v1.0.0 (f5b1463, 2026-07-26 06:53:13 UTC)
 ```
 
+`xdrun compat` checks compatibility in the other direction. It builds the
+newest release tag from `git describe --tags --abbrev=0` in a temporary
+worktree, lists the available skills, and installs the `repertoire` skill,
+including its `metadata.version`, from `../ai-skills` with that release binary
+under a throwaway `HOME`. It then loads a project manifest that declares
+`requires` and a top-level key the release does not know, and exits 0 only when
+every step succeeds. The task removes the worktree and temporary directories on
+exit. Set `COMPAT_CATALOG` to test against another catalog checkout.
+
 Push the tag after reviewing the generated assets:
 
 ```bash

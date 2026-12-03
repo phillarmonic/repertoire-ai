@@ -69,6 +69,7 @@ func runCatalogInit(command *cobra.Command, root, nameArg string, skills []strin
 			Skills:      entries,
 		},
 	}
+	manifest.SetHeader(state.NewManifestHeader())
 
 	out := command.OutOrStdout()
 	if dryRun {

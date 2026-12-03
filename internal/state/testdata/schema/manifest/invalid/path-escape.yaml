@@ -1,0 +1,7 @@
+# rule: a path stays inside the catalog or manifest directory
+schema: 1
+catalog:
+  name: company-skills
+  skills:
+    zensical:
+      path: ../shared/zensical

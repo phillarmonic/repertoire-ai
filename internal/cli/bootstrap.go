@@ -42,7 +42,7 @@ func runBootstrap(command *cobra.Command, globalFlag, projectFlag, force, refres
 	if err != nil {
 		return err
 	}
-	manifest, err := state.LoadManifest(projectScope.ManifestPath)
+	manifest, err := loadManifest(projectScope.ManifestPath)
 	if err != nil {
 		return err
 	}
@@ -248,6 +248,7 @@ func installBootstrapProjectArtifacts(
 	skill := globalLock.Skills[name]
 	projectArtifacts[name] = state.LockProjectArtifacts{
 		Catalog:           resolved.Catalog.Name,
+		Version:           resolved.Version,
 		Source:            catalog.RedactSource(resolved.Catalog.Registration.Source),
 		Ref:               resolved.Catalog.Registration.Ref,
 		Commit:            resolved.Catalog.Commit,
@@ -351,6 +352,9 @@ func ensureBootstrapSkills(command *cobra.Command, manifest *state.Manifest, man
 			_, _ = fmt.Fprintf(out, "would create %s\n", filepath.Base(manifestPath))
 		}
 		return nil
+	}
+	if !manifestExists {
+		manifest.SetHeader(state.NewManifestHeader())
 	}
 	if err := state.SaveManifest(manifestPath, *manifest); err != nil {
 		return err

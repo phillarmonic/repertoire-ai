@@ -36,6 +36,59 @@ requirements:
 original context. Repertoire writes it as the project repository URL, but it
 does not affect schema validation or installation behavior.
 
+## Editor schema
+
+A manifest has a published JSON Schema at
+`https://phillarmonic.github.io/repertoire-ai/schema/repertoire.v1.json`.
+New manifests start with a modeline that points an editor at it:
+
+```yaml
+# yaml-language-server: $schema=https://phillarmonic.github.io/repertoire-ai/schema/repertoire.v1.json
+schema: 1
+tool: https://github.com/phillarmonic/repertoire-ai
+```
+
+`repertoire init`, `repertoire catalog init`, and the bootstrap starter write
+the modeline when they create a manifest. Repertoire never adds it to an
+existing file, and every save keeps the leading comment lines it found, so a
+manifest without the modeline stays that way until you add it yourself.
+
+Validate a manifest from the command line with
+[`check-jsonschema`](https://github.com/python-jsonschema/check-jsonschema):
+
+```bash
+uvx check-jsonschema \
+  --schemafile https://phillarmonic.github.io/repertoire-ai/schema/repertoire.v1.json \
+  repertoire.yaml
+```
+
+In this repository, point `--schemafile` at the checked-in copy,
+`docs/schema/repertoire.v1.json`, to validate without a network call.
+
+The editor schema is stricter than the binary. It sets
+`additionalProperties: false`, so a misspelled key or an unknown section is
+reported instead of silently ignored. Repertoire itself stays lenient: it reads
+every key it does not define and writes it back on the next save, which is what
+lets a newer manifest load in an older release. The schema is the guard against
+typos; the loader is the compatibility layer.
+
+## Minimum Repertoire version
+
+A manifest can declare the oldest Repertoire release allowed to read it:
+
+```yaml
+requires:
+  repertoire: 0.9.0
+```
+
+The value is a semantic version, with or without a leading `v`. A release older
+than the requirement stops every command that reads the manifest before any
+state changes, and the error names the file, the required version, the running
+version, and `repertoire self-update`. Development and source builds (any
+version that is not a release semver) skip the check so working on Repertoire
+itself is never blocked. The key is optional and the manifest schema stays at
+`1`.
+
 Catalog names use lowercase letters, digits, and hyphens. Catalog skill names
 use the same kebab-case rule. Prefer owner-prefixed names such as
 `phillarmonkey-code` for broad skills that would otherwise be generic. Skill
@@ -43,6 +96,16 @@ paths must be relative and contained within the catalog repository. Avoid
 publishing generic catalog skill names such as `code`, `docs`, or `review`;
 when agents show several personal or vendor skills together, those labels are
 easy to confuse.
+
+## Saves keep what Repertoire does not know
+
+A save rewrites the file from the fields this binary understands, so Repertoire
+writes back any key it does not define, at the top level and inside `requires`,
+`catalog`, `catalogs`, `skills`, and `requirements` entries, together with the
+comment lines above the first key. That is what lets a manifest written for a newer
+release load, install, and save in an older one without losing the newer
+fields. Unknown values keep their key order, and a manifest with neither an
+unknown key nor a leading comment saves byte for byte as before.
 
 ## Trusted catalog keys
 

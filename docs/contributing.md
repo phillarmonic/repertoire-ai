@@ -12,6 +12,15 @@ xdrun ci
 uv run zensical build --clean --strict
 ```
 
+`xdrun dogfood` builds the working-tree binary, validates the sibling
+`../ai-skills` catalog against `docs/schema/repertoire.v1.json`, and installs
+the `repertoire` skill into a throwaway home for the `claude` and `codex`
+targets. It fails unless `show` reports the skill's `metadata.version` and both
+copies are intact. The harness writes only inside its temporary directory and
+removes it on exit, so it does not touch your real skill roots. It is not part
+of `xdrun ci` because CI does not check out the catalog; set `DOGFOOD_CATALOG`
+to point it at another checkout.
+
 Keep command behavior in `internal/cli`, state contracts in `internal/state`,
 catalog transport in `internal/catalog`, and filesystem installation in
 `internal/install`. Tests must isolate user configuration with temporary

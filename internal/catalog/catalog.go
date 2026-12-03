@@ -26,22 +26,22 @@ const (
 var commitPattern = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 
 type Source struct {
-	Name         string
-	Registration state.CatalogRegistration
+	Name string
 	// TrustRoot is the manifest directory that declared Registration.Trust.
 	// Relative trust key paths resolve from here.
-	TrustRoot string
-	Builtin   bool
+	TrustRoot    string
+	Registration state.CatalogRegistration
+	Builtin      bool
 }
 
 type Materialized struct {
-	Manifest state.Manifest
-	Root     string
-	Commit   string
+	Root   string
+	Commit string
 	// CommitFingerprint is the declared key that signed Commit. It is empty
 	// when the catalog registration has no trust block.
 	CommitFingerprint string
 	Source
+	Manifest state.Manifest
 	Tracking bool
 	Loose    bool
 }

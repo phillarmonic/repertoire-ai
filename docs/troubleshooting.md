@@ -62,6 +62,21 @@ with the built-in starter list. `catalogs` and `requirements` stay in place.
 `init` does not install anything; run `repertoire bootstrap` after you are
 happy with the file.
 
+## `<file> requires Repertoire <version> or newer`
+
+**What it means.** The manifest was written for a newer Repertoire release than
+the binary you are running, so it refuses to read the file and risk writing a
+shape it does not understand.
+
+**What to do.** Upgrade Repertoire:
+
+```bash
+repertoire self-update
+```
+
+If you installed from a script or package manager, reinstall with that method
+instead, then retry the command.
+
 ## `catalog "<name>" is already registered from <source>; pass --name`
 
 **What it means.** One-shot `add` derived a catalog name (from the repo

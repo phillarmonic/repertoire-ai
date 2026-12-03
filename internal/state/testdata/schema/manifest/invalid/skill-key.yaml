@@ -1,0 +1,4 @@
+# rule: a skills key is a kebab-case name or a source-qualified ID
+schema: 1
+skills:
+  "Bad Name": {}

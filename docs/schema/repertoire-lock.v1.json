@@ -1,0 +1,298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://phillarmonic.github.io/repertoire-ai/schema/repertoire-lock.v1.json",
+  "title": "repertoire.lock.json",
+  "description": "Editor schema for a Repertoire lock file with schema 1. The lock records exactly what was installed so a later run can tell an unchanged file from a locally edited one: the resolved source and commit, the skill digest, per-target digests, every managed artifact and command, and the project-scoped artifacts kept beside a global skill. The binary writes this file, so it carries no $schema key of its own and every document is treated as schema 1. Resolution rules a schema cannot express stay with the loader: a duplicate artifact id for one target is refused, artifact destinations are cleaned and must stay inside the project root, and a location is checked against the digest it was written with.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "skills"],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "Lock schema version. The loader refuses any other value before it changes state."
+    },
+    "skills": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/skillReference"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/lockSkill"
+      },
+      "description": "Installed skills keyed by the name the manifest declared: a kebab-case name or a source-qualified ID. The map is empty on a project that has installed nothing."
+    },
+    "projects": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "$ref": "#/$defs/skillReference"
+        },
+        "additionalProperties": {
+          "$ref": "#/$defs/projectArtifacts"
+        },
+        "description": "Project-scoped artifacts for each skill installed by a project, keyed by the skill name."
+      },
+      "description": "Project-scoped artifacts kept beside a globally installed skill, keyed by the absolute project root. The map is omitted when no global skill installed anything inside a project."
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "A lowercase SHA-256 digest in hexadecimal, computed over a skill tree, a file, or a marked section.",
+      "examples": ["e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]
+    },
+    "fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{40}$",
+      "description": "The 40 hexadecimal characters of a signing key fingerprint, recorded once the commit and digest were verified.",
+      "examples": ["ABCDEF0123456789ABCDEF0123456789ABCDEF01"]
+    },
+    "skillReference": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^(?:[a-z0-9]+(?:-[a-z0-9]+)*|[^\\s]+/[a-z0-9]+(?:-[a-z0-9]+)*)$",
+      "description": "Either a kebab-case skill name or a source-qualified ID whose final segment is the skill name, such as github.com/phillarmonic/ai-skills/zensical. The namespace before the final slash is the catalog source and must not contain whitespace."
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "An agent target name such as codex, claude, or antigravity-windows. The lock records the target each file was installed for, which may differ from the targets requested later."
+    },
+    "origin": {
+      "enum": ["declared", "bootstrap", "ad-hoc"],
+      "description": "Why the skill is installed: declared by the manifest, written by bootstrap, or installed ad hoc with an add command. A lock written before origin existed records the same decision in declared."
+    },
+    "artifactMode": {
+      "enum": ["copy", "markdown-section", "json-merge"],
+      "description": "copy owns the whole file, markdown-section owns a marked section and keeps the rest, and json-merge owns the keys and array entries it added while keeping unrelated configuration."
+    },
+    "lockSkill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "commit", "digest", "catalog", "targets", "locations", "declared"],
+      "properties": {
+        "target_digests": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/target"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/digest"
+          },
+          "description": "The skill digest per target, keyed by target name. A target whose copy differs from another target still points at the same source digest."
+        },
+        "origin": {
+          "$ref": "#/$defs/origin"
+        },
+        "source": {
+          "type": "string",
+          "description": "The catalog source the skill came from, with any credentials removed. A bootstrap entry may record an empty source beside a commit."
+        },
+        "ref": {
+          "type": "string",
+          "description": "The branch, tag, or commit the source was resolved at. An omitted ref tracked the remote default branch."
+        },
+        "commit": {
+          "type": "string",
+          "description": "The full Git commit the skill was read from. A locally resolved catalog can record an empty commit when Git cannot name one."
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "catalog": {
+          "type": "string",
+          "description": "The catalog name the skill was resolved through, or an empty string for a skill installed without a catalog."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The skill's own version, read from metadata.version in its SKILL.md. Omitted when the skill declares none."
+        },
+        "commit_fingerprint": {
+          "$ref": "#/$defs/fingerprint",
+          "description": "The declared key that signed commit, recorded only when the source declared trust."
+        },
+        "digest_fingerprint": {
+          "$ref": "#/$defs/fingerprint",
+          "description": "The declared key that signed digest, recorded only when the source declared trust."
+        },
+        "targets": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/target"
+          },
+          "description": "The targets this skill was installed for. Null appears only for an entry that has not been installed yet, because Go writes a nil slice as null."
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/artifact"
+          },
+          "description": "Managed files installed for this skill. An artifact id must be unique per target."
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/command"
+          },
+          "description": "User-invoked entry points written for a slash-only skill, kept apart from project artifacts because they live beside a client's user-level configuration."
+        },
+        "locations": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The installed skill directories, one per target root, that the digest covers. Null appears only for an entry that has not been installed yet."
+        },
+        "instructions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether on install the always-on instructions were written for this skill."
+        },
+        "hooks": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether on install the optional hooks were written for this skill."
+        },
+        "declared": {
+          "type": "boolean",
+          "description": "The pre-origin form of the origin decision: true means the manifest declared the skill, false means ad hoc. The loader reads origin first and falls back to this field."
+        }
+      },
+      "description": "One installed skill and everything written for it. The source, commit, and digest are the identity a later sync compares against."
+    },
+    "projectArtifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["catalog", "source", "commit", "targets"],
+      "properties": {
+        "catalog": {
+          "type": "string",
+          "description": "The catalog name the global skill was resolved through."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The skill's own version, read from metadata.version in its SKILL.md and copied from the global skill entry. Omitted when the skill declares none."
+        },
+        "source": {
+          "type": "string",
+          "description": "The catalog source with any credentials removed."
+        },
+        "ref": {
+          "type": "string",
+          "description": "The branch, tag, or commit the source was resolved at."
+        },
+        "commit": {
+          "type": "string",
+          "description": "The full Git commit the project artifacts were read from."
+        },
+        "commit_fingerprint": {
+          "$ref": "#/$defs/fingerprint",
+          "description": "The declared key that signed commit, copied from the global skill entry."
+        },
+        "digest_fingerprint": {
+          "$ref": "#/$defs/fingerprint",
+          "description": "The declared key that signed the skill digest, copied from the global skill entry."
+        },
+        "targets": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/target"
+          },
+          "description": "The targets these project artifacts were installed for."
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/artifact"
+          },
+          "description": "Managed files written inside this project for a globally installed skill."
+        },
+        "instructions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the project artifacts included always-on instructions."
+        },
+        "hooks": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the project artifacts included optional hooks."
+        }
+      },
+      "description": "The project-scoped half of a global skill: the files kept inside one project, keyed under that project's absolute root."
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "target", "destination", "mode", "digest"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "The artifact id from the manifest. It must be unique per target, which the loader checks across instructions and artifacts together."
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The absolute path of the managed file. The loader cleans it and refuses one that escapes the scope root."
+        },
+        "mode": {
+          "$ref": "#/$defs/artifactMode"
+        },
+        "marker": {
+          "type": "string",
+          "description": "The marker pair that delimits the owned section of a markdown-section artifact."
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "markdown_separator": {
+          "type": "string",
+          "description": "The separator written at a markdown-section boundary, remembered so a refresh can reproduce the file."
+        },
+        "managed_json": {
+          "description": "The exact JSON fragment a json-merge artifact added, remembered so only those keys and array entries are removed later."
+        },
+        "created": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether Repertoire created the destination, so removal can tell a file it owns from one it found."
+        }
+      },
+      "description": "One managed file and the digest of the source it was written from."
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "destination", "digest"],
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The absolute path of the entry point beside the client's user-level configuration."
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        }
+      },
+      "description": "One user-invoked entry point written for a slash-only skill."
+    }
+  }
+}

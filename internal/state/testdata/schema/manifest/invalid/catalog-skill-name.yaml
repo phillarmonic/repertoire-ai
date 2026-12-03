@@ -1,0 +1,7 @@
+# rule: a catalog skill key is kebab-case, slash-separated
+schema: 1
+catalog:
+  name: company-skills
+  skills:
+    Zensical:
+      path: skills/zensical

@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "skills": {
+    "github.com/phillarmonic/ai-skills/zensical": {
+      "target_digests": {
+        "codex": "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
+        "claude": "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"
+      },
+      "origin": "declared",
+      "source": "https://github.com/phillarmonic/ai-skills.git",
+      "ref": "main",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "digest": "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
+      "catalog": "phillarmonic",
+      "commit_fingerprint": "ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+      "digest_fingerprint": "0123456789abcdef0123456789abcdef01234567",
+      "targets": ["codex", "claude"],
+      "artifacts": [
+        {
+          "id": "guidance",
+          "target": "codex",
+          "destination": "/home/andy/.codex/AGENTS.md",
+          "mode": "markdown-section",
+          "marker": "repertoire:zensical:codex:guidance",
+          "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "markdown_separator": "---"
+        },
+        {
+          "id": "hooks",
+          "target": "codex",
+          "destination": "/home/andy/project/.codex/hooks.json",
+          "mode": "json-merge",
+          "digest": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+          "managed_json": {
+            "hooks": {
+              "SessionStart": ["repertoire hook"]
+            }
+          },
+          "created": true
+        },
+        {
+          "id": "hook-check",
+          "target": "codex",
+          "destination": "/home/andy/project/.codex/hook-check.sh",
+          "mode": "copy",
+          "digest": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9"
+        }
+      ],
+      "commands": [
+        {
+          "target": "opencode",
+          "destination": "/home/andy/.config/opencode/command/zensical.md",
+          "digest": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03"
+        }
+      ],
+      "locations": ["/home/andy/.codex/skills/zensical"],
+      "instructions": true,
+      "hooks": true,
+      "declared": true
+    },
+    "local-helper": {
+      "origin": "ad-hoc",
+      "source": "/home/andy/skills/local-helper",
+      "commit": "",
+      "digest": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+      "catalog": "local",
+      "targets": ["agents"],
+      "locations": ["/home/andy/.config/agents/skills/local-helper"],
+      "declared": false
+    }
+  },
+  "projects": {
+    "/home/andy/project": {
+      "github.com/phillarmonic/ai-skills/zensical": {
+        "catalog": "phillarmonic",
+        "source": "https://github.com/phillarmonic/ai-skills.git",
+        "ref": "main",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "commit_fingerprint": "ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+        "digest_fingerprint": "0123456789abcdef0123456789abcdef01234567",
+        "targets": ["codex"],
+        "artifacts": [
+          {
+            "id": "hook-check",
+            "target": "codex",
+            "destination": "/home/andy/project/.codex/hook-check.sh",
+            "mode": "copy",
+            "digest": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
+            "created": true
+          }
+        ],
+        "instructions": true,
+        "hooks": true
+      }
+    }
+  }
+}

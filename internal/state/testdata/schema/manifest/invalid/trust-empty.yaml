@@ -1,0 +1,7 @@
+# rule: a trust block declares at least one key
+schema: 1
+catalogs:
+  company:
+    source: https://example.test/skills.git
+    trust:
+      keys: []

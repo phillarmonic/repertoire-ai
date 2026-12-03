@@ -71,6 +71,66 @@ func TestAddInstallAndListEndToEnd(t *testing.T) {
 	}
 }
 
+// The lock records the version a skill declares in its own SKILL.md, and a
+// skill that declares none writes no version key at all.
+func TestInstallRecordsSkillVersionInLock(t *testing.T) {
+	project := t.TempDir()
+	runCommand(t, project, "git", "init", "-q")
+	catalogRoot := t.TempDir()
+	for name, metadata := range map[string]string{
+		"versioned": "metadata:\n  version: \"1.4.0\"\n",
+		"plain":     "",
+	} {
+		root := filepath.Join(catalogRoot, "skills", name)
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		content := "---\nname: " + name + "\ndescription: Test skill\n" + metadata + "---\n"
+		if err := os.WriteFile(filepath.Join(root, "SKILL.md"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest := "schema: 1\ncatalog:\n  name: local\n  skills:\n    versioned:\n      path: skills/versioned\n    plain:\n      path: skills/plain\n"
+	if err := os.WriteFile(filepath.Join(catalogRoot, "repertoire.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	binary := testBinaryPath(t)
+	moduleRoot := filepath.Clean(filepath.Join("..", ".."))
+	runCommand(t, moduleRoot, "go", "build", "-o", binary, "./cmd/repertoire")
+	runCommand(t, project, binary, "--project", "catalog", "add", catalogRoot, "--name", "local")
+	runCommand(t, project, binary, "--project", "add", "versioned", "--catalog", "local", "--target", "agents")
+	runCommand(t, project, binary, "--project", "add", "plain", "--catalog", "local", "--target", "agents")
+
+	content, err := os.ReadFile(filepath.Join(project, "repertoire.lock.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(content, &document); err != nil {
+		t.Fatal(err)
+	}
+	var skills map[string]map[string]any
+	if err := json.Unmarshal(document["skills"], &skills); err != nil {
+		t.Fatal(err)
+	}
+	if got := skills["versioned"]["version"]; got != "1.4.0" {
+		t.Fatalf("versioned lock entry version = %v\n%s", got, content)
+	}
+	if _, exists := skills["plain"]["version"]; exists {
+		t.Fatalf("plain lock entry has a version key:\n%s", content)
+	}
+
+	installed := runCommand(t, project, binary, "--project", "list")
+	if !strings.Contains(installed, "1.4.0") {
+		t.Fatalf("installed list missing the version:\n%s", installed)
+	}
+	availableList := runCommand(t, project, binary, "--project", "list", "--available")
+	if !strings.Contains(availableList, "1.4.0") {
+		t.Fatalf("available list missing the version:\n%s", availableList)
+	}
+}
+
 func TestQualifiedCatalogSkillEndToEnd(t *testing.T) {
 	project := t.TempDir()
 	runCommand(t, project, "git", "init", "-q")

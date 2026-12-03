@@ -1,0 +1,3 @@
+# rule: the schema version is exactly 1
+schema: 2
+tool: https://github.com/phillarmonic/repertoire-ai

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func WriteFileAtomic(path string, content []byte, mode os.FileMode) error {
@@ -44,6 +45,10 @@ func SaveManifest(path string, manifest Manifest) error {
 	content, err := manifest.Marshal()
 	if err != nil {
 		return err
+	}
+	if len(manifest.header) > 0 {
+		header := strings.Join(manifest.header, "\n") + "\n"
+		content = append([]byte(header), content...)
 	}
 	return WriteFileAtomic(path, content, 0o644)
 }

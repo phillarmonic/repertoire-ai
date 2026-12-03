@@ -1,0 +1,5 @@
+# rule: a catalog registration requires a source
+schema: 1
+catalogs:
+  company:
+    ref: main

@@ -1,0 +1,13 @@
+# rule: an artifact mode is one of copy, markdown-section, or json-merge
+schema: 1
+catalog:
+  name: company-skills
+  skills:
+    zensical:
+      path: skills/zensical
+      artifacts:
+        codex:
+          - id: hooks
+            source: project-files/hooks.json
+            destination: .codex/hooks.json
+            mode: symlink

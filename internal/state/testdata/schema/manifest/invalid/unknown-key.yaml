@@ -1,0 +1,3 @@
+# rule: the editor schema has no unknown keys
+schema: 1
+bogus: true

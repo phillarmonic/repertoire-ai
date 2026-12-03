@@ -305,12 +305,13 @@ func loadScope(globalScope, projectScope bool) (state.Scope, state.Manifest, err
 	if err != nil {
 		return state.Scope{}, state.Manifest{}, err
 	}
-	manifest, err := state.LoadManifest(scope.ManifestPath)
+	manifest, err := loadManifest(scope.ManifestPath)
 	return scope, manifest, err
 }
 
 // Execute runs the repertoire CLI and returns a process exit code.
 func Execute(version string) int {
+	runningVersion.Store(version)
 	command := NewRootCommand(version, os.Stdout, os.Stderr)
 
 	if err := command.Execute(); err != nil {

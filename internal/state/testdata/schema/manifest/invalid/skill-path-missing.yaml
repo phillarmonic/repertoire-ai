@@ -1,0 +1,8 @@
+# rule: a catalog skill requires a path
+schema: 1
+catalog:
+  name: company-skills
+  skills:
+    zensical:
+      variants:
+        codex: platforms/codex

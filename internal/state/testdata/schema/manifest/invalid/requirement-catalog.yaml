@@ -1,0 +1,5 @@
+# rule: a requirement requires a catalog
+schema: 1
+requirements:
+  code-reviewer:
+    targets: [codex]

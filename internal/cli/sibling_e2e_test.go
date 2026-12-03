@@ -35,7 +35,16 @@ func TestSiblingCatalogProjectAndGlobalWorkflows(t *testing.T) {
 	runCommandWithEnv(t, t.TempDir(), environment, binary, "--global", "catalog", "add", siblingCatalog, "--name", "phillarmonic", "--force")
 	runCommandWithEnv(t, t.TempDir(), environment, binary, "--global", "install", "zensical", "--target", "agents")
 	output := runCommandWithEnv(t, t.TempDir(), environment, binary, "--global", "list")
-	if !strings.Contains(output, "zensical\tphillarmonic\tad-hoc\tagents") {
+	entry := ""
+	for line := range strings.SplitSeq(output, "\n") {
+		if strings.HasPrefix(line, "zensical\tphillarmonic\t") {
+			entry = line
+			break
+		}
+	}
+	fields := strings.Split(entry, "\t")
+	if len(fields) < 4 || fields[0] != "zensical" || fields[1] != "phillarmonic" ||
+		fields[len(fields)-2] != "ad-hoc" || fields[len(fields)-1] != "agents" {
 		t.Fatalf("unexpected global list: %s", output)
 	}
 	runCommandWithEnv(t, t.TempDir(), environment, binary, "--global", "remove", "zensical")

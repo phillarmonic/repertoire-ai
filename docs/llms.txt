@@ -31,6 +31,8 @@ Git credentials you already have.
 - [Manifests and state](https://phillarmonic.github.io/repertoire-ai/concepts/manifests/): `repertoire.yaml`, the lock file, and how declared state differs from installed state.
 - [Catalogs](https://phillarmonic.github.io/repertoire-ai/concepts/catalogs/): catalog layout, loose catalogs, and source-qualified skill IDs.
 - [Targets and security](https://phillarmonic.github.io/repertoire-ai/concepts/targets-security/): the 30 target directories, trust blocks, signed commits and digest signatures.
+- [Manifest schema](https://phillarmonic.github.io/repertoire-ai/schema/repertoire.v1.json): the JSON Schema for `repertoire.yaml`, with the modeline that points an editor at it.
+- [Lock schema](https://phillarmonic.github.io/repertoire-ai/schema/repertoire-lock.v1.json): the JSON Schema for `repertoire.lock.json`.
 - [Glossary](https://phillarmonic.github.io/repertoire-ai/glossary/): skill, catalog, lock file, managed copy, provenance and the other terms in one place.
 
 ## Project

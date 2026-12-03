@@ -34,7 +34,33 @@ type BootstrapSkill struct {
 	Catalog string   `yaml:"catalog,omitempty"`
 	Scope   string   `yaml:"scope,omitempty"`
 	Targets []string `yaml:"targets,omitempty"`
-	Hooks   bool     `yaml:"hooks,omitempty"`
+	// unknown holds keys this binary does not define, in file order.
+	unknown []yaml.MapItem
+	Hooks   bool `yaml:"hooks,omitempty"`
+}
+
+func (s BootstrapSkill) MarshalYAML() (any, error) {
+	items := yaml.MapSlice{}
+	items = appendYAML(items, "catalog", s.Catalog, true)
+	items = appendYAML(items, "scope", s.Scope, true)
+	items = appendYAML(items, "targets", s.Targets, true)
+	items = appendYAML(items, "hooks", s.Hooks, true)
+	return append(items, s.unknown...), nil
+}
+
+func (s *BootstrapSkill) UnmarshalYAML(content []byte) error {
+	type skillFields BootstrapSkill
+	var decoded skillFields
+	if err := yaml.Unmarshal(content, &decoded); err != nil {
+		return err
+	}
+	unknown, err := collectUnknownKeys(content, "catalog", "scope", "targets", "hooks")
+	if err != nil {
+		return fmt.Errorf("decode skill: %w", err)
+	}
+	*s = BootstrapSkill(decoded)
+	s.unknown = unknown
+	return nil
 }
 
 // BootstrapManifest is the legacy .repertoire.yaml format, kept only so

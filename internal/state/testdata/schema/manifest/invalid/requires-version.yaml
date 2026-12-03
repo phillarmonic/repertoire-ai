@@ -1,0 +1,4 @@
+# rule: requires.repertoire is a semantic version
+schema: 1
+requires:
+  repertoire: "1.2"

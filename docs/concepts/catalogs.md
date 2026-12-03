@@ -99,6 +99,44 @@ kebab-case directory basename when you omit `--name` on a local path).
 `repertoire catalog list` and `repertoire list --available` mark these
 sources as `(loose)`.
 
+## Versioning a skill
+
+A skill can declare its own version in the `metadata` map of its `SKILL.md`
+frontmatter. The value is a string, and Repertoire reads it without requiring
+one:
+
+```yaml
+---
+name: code-reviewer
+description: Review a change for correctness and clarity.
+metadata:
+  version: "1.4.0"
+---
+```
+
+Bump `metadata.version` when the guidance an agent follows changes in a way
+someone would notice: a new rule, a changed default, a removed step. A typo
+fix or a formatting change that leaves the guidance identical does not need a
+bump, and neither does a change to a file the skill only ships for reference.
+Semantic versioning gives the number meaning: a change that removes or reverses
+guidance is a major bump, a new rule or step is a minor bump, and a correction
+is a patch bump.
+
+`repertoire install` records the version in the lock file, and
+`repertoire show` and `repertoire list` print it. The version is read from the
+default package's `SKILL.md`, so a platform variant does not carry one of its
+own, and the catalog manifest does not repeat it.
+
+The field is optional, and a skill without it behaves exactly as it did before
+versions existed: the lock entry has no `version` key and the commands print
+no version. An older Repertoire release that does not read `metadata.version`
+ignores it and installs the skill normally, so adding a version does not break
+an existing install.
+
+`metadata.version` is not a pin. It reports what was installed and does not
+constrain what `update` may fetch. Selecting a specific upstream release line
+is future work for version channels.
+
 ## Platform variants and project artifacts
 
 A catalog can keep one logical skill name while selecting a different package

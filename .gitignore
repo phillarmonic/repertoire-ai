@@ -238,4 +238,8 @@ bin/*
 dist/*
 !dist/.gitkeep
 
+# The Python template ignores a file or directory named MANIFEST. This one is
+# the manifest schema fixture set, so keep it in version control.
+!internal/state/testdata/schema/manifest/
+
 .ocw3000

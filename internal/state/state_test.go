@@ -529,3 +529,105 @@ func TestAtomicWritePreservesExistingFileOnValidationFailure(t *testing.T) {
 		t.Fatalf("existing content changed: %q", content)
 	}
 }
+
+func TestManifestSaveKeepsUnknownKeysAndComments(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "repertoire.yaml")
+	content := `# yaml-language-server: $schema=https://phillarmonic.github.io/repertoire-ai/schema/repertoire.v1.json
+schema: 1
+future-top: keep
+catalog:
+  name: example
+  future-catalog: keep
+  skills:
+    demo:
+      path: skills/demo
+      future-entry: keep
+catalogs:
+  company:
+    source: /catalogs/company
+    future-registration: keep
+skills:
+  demo:
+    catalog: company
+    scope: project
+    future-skill:
+      zeta: 1
+      alpha: 2
+requirements:
+  demo:
+    catalog: company
+    future-requirement: keep
+`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadManifest(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if saveErr := SaveManifest(path, loaded); saveErr != nil {
+		t.Fatalf("save: %v", saveErr)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(saved)
+	if !strings.HasPrefix(text, "# yaml-language-server: $schema=") {
+		t.Fatalf("modeline is not the first line:\n%s", text)
+	}
+	for _, want := range []string{
+		"future-top: keep",
+		"future-catalog: keep",
+		"future-entry: keep",
+		"future-registration: keep",
+		"future-skill:",
+		"future-requirement: keep",
+		"zeta: 1",
+		"alpha: 2",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("saved manifest lost %q:\n%s", want, text)
+		}
+	}
+	zeta := strings.Index(text, "zeta: 1")
+	alpha := strings.Index(text, "alpha: 2")
+	if zeta < 0 || alpha < 0 || zeta > alpha {
+		t.Fatalf("unknown mapping lost its key order:\n%s", text)
+	}
+}
+
+func TestManifestSaveWithoutUnknownContentIsUnchanged(t *testing.T) {
+	t.Parallel()
+	manifest := NewManifest()
+	manifest.Catalogs["company"] = CatalogRegistration{Source: "/catalogs/company", Ref: "main"}
+	manifest.Skills["demo"] = BootstrapSkill{
+		Catalog: "company",
+		Scope:   BootstrapScopeProject,
+		Targets: []string{"agents"},
+	}
+	manifest.Requirements["demo"] = Requirement{Catalog: "company", Targets: []string{"agents"}}
+	before, err := manifest.Marshal()
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "repertoire.yaml")
+	if writeErr := WriteFileAtomic(path, before, 0o644); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	loaded, err := LoadManifest(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if saveErr := SaveManifest(path, loaded); saveErr != nil {
+		t.Fatalf("save: %v", saveErr)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatalf("save changed a manifest with nothing unknown:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}

@@ -93,7 +93,7 @@ func doctorEnvironment(overrideFlags *[]string) (*doctor.Env, error) {
 	if err != nil {
 		return nil, err
 	}
-	globalManifest, err := state.LoadManifest(globalScope.ManifestPath)
+	globalManifest, err := loadManifest(globalScope.ManifestPath)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func doctorEnvironment(overrideFlags *[]string) (*doctor.Env, error) {
 		//nolint:nilerr // outside a Git worktree the project half stays empty; doctor runs global checks only
 		return env, nil
 	}
-	projectManifest, err := state.LoadManifest(projectScope.ManifestPath)
+	projectManifest, err := loadManifest(projectScope.ManifestPath)
 	if err != nil {
 		return nil, err
 	}

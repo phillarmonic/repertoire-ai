@@ -27,6 +27,7 @@ type LockSkill struct {
 	Commit            string            `json:"commit"`
 	Digest            string            `json:"digest"`
 	Catalog           string            `json:"catalog"`
+	Version           string            `json:"version,omitempty"`
 	CommitFingerprint string            `json:"commit_fingerprint,omitempty"`
 	DigestFingerprint string            `json:"digest_fingerprint,omitempty"`
 	Targets           []string          `json:"targets"`
@@ -51,6 +52,7 @@ type LockCommand struct {
 
 type LockProjectArtifacts struct {
 	Catalog           string         `json:"catalog"`
+	Version           string         `json:"version,omitempty"`
 	Source            string         `json:"source"`
 	Ref               string         `json:"ref,omitempty"`
 	Commit            string         `json:"commit"`

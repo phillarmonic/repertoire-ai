@@ -89,7 +89,7 @@ func kindRank(kind string) int {
 }
 
 func addManifestCatalogs(remember func(string, string, string), scope state.Scope, kind string) {
-	manifest, err := state.LoadManifest(scope.ManifestPath)
+	manifest, err := loadManifest(scope.ManifestPath)
 	if err != nil {
 		return
 	}
@@ -115,7 +115,7 @@ func addBootstrapCatalogs(remember func(string, string, string), scope state.Sco
 	// Bootstrap declarations live in the project repertoire.yaml; their
 	// catalogs are already surfaced by addManifestCatalogs. Only a legacy
 	// .repertoire.yaml awaiting migration needs a dedicated read.
-	if manifest, err := state.LoadManifest(scope.ManifestPath); err == nil && len(manifest.Skills) > 0 {
+	if manifest, err := loadManifest(scope.ManifestPath); err == nil && len(manifest.Skills) > 0 {
 		return
 	}
 	bootstrap, err := state.LoadBootstrapManifest(filepath.Join(scope.Root, state.BootstrapFileName))

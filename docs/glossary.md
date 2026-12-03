@@ -1,6 +1,6 @@
 ---
 title: Glossary
-description: "Definitions of the terms Repertoire uses: skill, catalog, catalog trust, loose catalog, target, scope, manifest, lock file, managed copy, source-qualified ID, provenance, and dry run."
+description: "Definitions of the terms Repertoire uses: skill, skill version, catalog, catalog trust, loose catalog, target, scope, manifest, lock file, managed copy, source-qualified ID, provenance, and dry run."
 ---
 
 # Glossary
@@ -19,6 +19,14 @@ files such as templates or scripts.
 The format is shared by many agents, which is what makes skills portable: the
 same directory works in Codex, Claude Code, Cursor, Gemini CLI, and the rest.
 Each agent simply looks for it in a different place.
+
+## Skill version
+
+An optional string a skill declares as `metadata.version` in its `SKILL.md`
+frontmatter, such as `1.4.0`. Repertoire records it in the lock file and prints
+it in `show` and `list`. It reports what was installed and is not a pin; a
+skill without one behaves exactly as before. See
+[Versioning a skill](concepts/catalogs.md#versioning-a-skill).
 
 ## Catalog
 
@@ -91,6 +99,16 @@ exactly what was installed: catalog commit, content digest, and target paths.
 When the catalog has a trust block, it also records the fingerprints that
 signed that commit and the skill digest. The lock file is how Repertoire
 notices when you have edited an installed copy. Never edit it by hand.
+
+## JSON Schema
+
+A machine-readable description of a file format, published for both Repertoire
+files: `repertoire.v1.json` for the manifest and `repertoire-lock.v1.json` for
+the lock. New manifests carry a `yaml-language-server` modeline that points an
+editor at the manifest schema, and `check-jsonschema` validates either file from
+the command line. The schemas are stricter than the binary, which still reads
+and preserves keys it does not define. See
+[Manifests and state](concepts/manifests.md#editor-schema).
 
 ## Managed
 

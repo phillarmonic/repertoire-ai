@@ -1,0 +1,5 @@
+# rule: a catalog declares at least one skill
+schema: 1
+catalog:
+  name: company-skills
+  skills: {}

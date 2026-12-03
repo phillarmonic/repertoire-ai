@@ -64,3 +64,76 @@ func TestParseSkillFrontmatterReadsTheInvocationFields(t *testing.T) {
 		})
 	}
 }
+
+// metadata is a map that other tools and the convention itself fill with
+// arbitrary keys. The parser has always accepted it; these cases pin the
+// version it reads out of it, and that a malformed block still parses.
+func TestParseSkillFrontmatterReadsTheSkillVersion(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		header string
+		want   string
+	}{
+		{
+			name:   "quoted string version",
+			header: "metadata:\n  version: \"1.4.0\"",
+			want:   "1.4.0",
+		},
+		{
+			name:   "unquoted version with two dots is text",
+			header: "metadata:\n  version: 1.4.0",
+			want:   "1.4.0",
+		},
+		{
+			name:   "numeric version is rendered as text",
+			header: "metadata:\n  version: 1.2",
+			want:   "1.2",
+		},
+		{
+			name:   "integer version is rendered as text",
+			header: "metadata:\n  version: 2",
+			want:   "2",
+		},
+		{
+			name:   "version beside other metadata",
+			header: "metadata:\n  author: someone\n  version: 2.0.1",
+			want:   "2.0.1",
+		},
+		{
+			name:   "metadata without a version",
+			header: "metadata:\n  author: someone",
+			want:   "",
+		},
+		{
+			name:   "missing metadata",
+			header: "",
+			want:   "",
+		},
+		{
+			name:   "metadata is a list",
+			header: "metadata:\n  - version: 1.4.0",
+			want:   "",
+		},
+		{
+			name:   "version is a list",
+			header: "metadata:\n  version: [1, 4]",
+			want:   "",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			content := "---\nname: demo\ndescription: Demo\n" + test.header + "\n---\n\nBody\n"
+			header, err := ParseSkillFrontmatter([]byte(content))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			if header.Version != test.want {
+				t.Errorf("version = %q, want %q", header.Version, test.want)
+			}
+			if header.Name != "demo" || header.Description != "Demo" {
+				t.Errorf("unexpected header: %+v", header)
+			}
+		})
+	}
+}
