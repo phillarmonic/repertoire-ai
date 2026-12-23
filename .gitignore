@@ -243,3 +243,5 @@ dist/*
 !internal/state/testdata/schema/manifest/
 
 .ocw3000
+# Local gate reports are not tracked
+/docs/reports/

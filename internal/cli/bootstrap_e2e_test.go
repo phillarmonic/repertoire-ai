@@ -249,8 +249,8 @@ skills:
 		versionPath := filepath.Join(project, ".agents", "skills", "tracked", "version.txt")
 		assertFileContent(t, versionPath, "v1")
 
-		if err := os.WriteFile(filepath.Join(work, "skills", "tracked", "version.txt"), []byte("v2"), 0o644); err != nil {
-			t.Fatal(err)
+		if writeErr := os.WriteFile(filepath.Join(work, "skills", "tracked", "version.txt"), []byte("v2"), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 		runGit(t, work, "add", ".")
 		runGit(t, work, "commit", "-qm", "v2")
@@ -274,6 +274,206 @@ skills:
 `)
 		runCommandWithEnv(t, project, environment, binary, "sync")
 		assertFileContent(t, versionPath, "v1")
+	})
+
+	t.Run("bootstrap reproduces a committed lock on an empty cache and sync advances it", func(t *testing.T) {
+		firstProject, firstHome, firstEnvironment := bootstrapEnvironment(t)
+		work, remote, firstCommit := createTrackingCatalog(t)
+		manifest := `schema: 1
+catalogs:
+  tracking:
+    source: file://` + remote + `
+    ref: main
+skills:
+  tracked:
+    catalog: tracking
+    scope: project
+    targets: [agents]
+`
+		writeBootstrapFile(t, firstProject, manifest)
+		runCommandWithEnv(t, firstProject, firstEnvironment, binary, "bootstrap")
+		assertFileContent(t, filepath.Join(firstProject, ".agents", "skills", "tracked", "version.txt"), "v1")
+		committedLock := readFileForTest(t, filepath.Join(firstProject, "repertoire.lock.json"))
+		committed, err := state.LoadLock(filepath.Join(firstProject, "repertoire.lock.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if committed.Skills["tracked"].Commit != firstCommit {
+			t.Fatalf("first bootstrap lock commit = %q, want %q", committed.Skills["tracked"].Commit, firstCommit)
+		}
+
+		if writeErr := os.WriteFile(filepath.Join(work, "skills", "tracked", "version.txt"), []byte("v2"), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+		runGit(t, work, "add", ".")
+		runGit(t, work, "commit", "-qm", "v2")
+		runGit(t, work, "push", "-q", "origin", "main")
+		secondCommit := strings.TrimSpace(runCommand(t, work, "git", "rev-parse", "HEAD"))
+
+		runCommandWithEnv(t, firstProject, firstEnvironment, binary, "--project", "catalog", "update", "tracking")
+		beforeCachedDryRun := snapshotTrees(t, firstHome, firstProject)
+		cachedDryRun := runCommandWithEnv(t, firstProject, firstEnvironment, binary, "--dry-run", "bootstrap")
+		assertSnapshotUnchanged(t, "cached bootstrap dry-run", beforeCachedDryRun, snapshotTrees(t, firstHome, firstProject))
+		if !strings.Contains(cachedDryRun, "would write lock entry tracked at commit "+firstCommit) ||
+			strings.Contains(cachedDryRun, secondCommit) {
+			t.Fatalf("cached bootstrap dry-run:\n%s", cachedDryRun)
+		}
+
+		secondProject, secondHome, secondEnvironment := bootstrapEnvironment(t)
+		writeBootstrapFile(t, secondProject, manifest)
+		if writeErr := os.WriteFile(filepath.Join(secondProject, "repertoire.lock.json"), []byte(committedLock), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+		beforeEmptyDryRun := snapshotTrees(t, secondHome, secondProject)
+		emptyDryRun := runCommandWithEnv(t, secondProject, secondEnvironment, binary, "--dry-run", "bootstrap")
+		assertSnapshotUnchanged(t, "empty-cache bootstrap dry-run", beforeEmptyDryRun, snapshotTrees(t, secondHome, secondProject))
+		if !strings.Contains(emptyDryRun, firstCommit) {
+			t.Fatalf("empty-cache bootstrap dry-run did not report the pinned commit:\n%s", emptyDryRun)
+		}
+		runCommandWithEnv(t, secondProject, secondEnvironment, binary, "bootstrap")
+		assertFileContent(t, filepath.Join(secondProject, ".agents", "skills", "tracked", "version.txt"), "v1")
+		afterBootstrap, err := state.LoadLock(filepath.Join(secondProject, "repertoire.lock.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if afterBootstrap.Skills["tracked"].Commit != firstCommit {
+			t.Fatalf("empty-cache bootstrap lock commit = %q, want committed %q", afterBootstrap.Skills["tracked"].Commit, firstCommit)
+		}
+
+		thirdProject, _, thirdEnvironment := bootstrapEnvironment(t)
+		writeBootstrapFile(t, thirdProject, `schema: 1
+catalogs:
+  tracking:
+    source: file://`+remote+`
+    ref: main
+requirements:
+  tracked:
+    catalog: tracking
+    targets: [agents]
+`)
+		if writeErr := os.WriteFile(filepath.Join(thirdProject, "repertoire.lock.json"), []byte(committedLock), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+		runCommandWithEnv(t, thirdProject, thirdEnvironment, binary, "--project", "install")
+		assertFileContent(t, filepath.Join(thirdProject, ".agents", "skills", "tracked", "version.txt"), "v1")
+		afterInstall, err := state.LoadLock(filepath.Join(thirdProject, "repertoire.lock.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if afterInstall.Skills["tracked"].Commit != firstCommit {
+			t.Fatalf("empty-cache install lock commit = %q, want committed %q", afterInstall.Skills["tracked"].Commit, firstCommit)
+		}
+
+		runCommandWithEnv(t, secondProject, secondEnvironment, binary, "sync")
+		assertFileContent(t, filepath.Join(secondProject, ".agents", "skills", "tracked", "version.txt"), "v2")
+		afterSync, err := state.LoadLock(filepath.Join(secondProject, "repertoire.lock.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if afterSync.Skills["tracked"].Commit != secondCommit {
+			t.Fatalf("sync lock commit = %q, want %q", afterSync.Skills["tracked"].Commit, secondCommit)
+		}
+	})
+
+	t.Run("bootstrap applies a changed catalog source or ref", func(t *testing.T) {
+		project, _, environment := bootstrapEnvironment(t)
+		work, remote, firstCommit := createTrackingCatalog(t)
+		manifest := func(source, ref string) string {
+			return `schema: 1
+catalogs:
+  tracking:
+    source: file://` + source + `
+    ref: ` + ref + `
+skills:
+  tracked:
+    catalog: tracking
+    scope: project
+    targets: [agents]
+`
+		}
+		writeBootstrapFile(t, project, manifest(remote, "main"))
+		runCommandWithEnv(t, project, environment, binary, "bootstrap")
+		assertFileContent(t, filepath.Join(project, ".agents", "skills", "tracked", "version.txt"), "v1")
+
+		if err := os.WriteFile(filepath.Join(work, "skills", "tracked", "version.txt"), []byte("v2"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, work, "add", ".")
+		runGit(t, work, "commit", "-qm", "v2")
+		runGit(t, work, "push", "-q", "origin", "main")
+		secondCommit := strings.TrimSpace(runCommand(t, work, "git", "rev-parse", "HEAD"))
+		runCommandWithEnv(t, project, environment, binary, "--project", "catalog", "update", "tracking")
+
+		writeBootstrapFile(t, project, manifest(remote, secondCommit))
+		runCommandWithEnv(t, project, environment, binary, "bootstrap")
+		assertFileContent(t, filepath.Join(project, ".agents", "skills", "tracked", "version.txt"), "v2")
+		afterRef, err := state.LoadLock(filepath.Join(project, "repertoire.lock.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if afterRef.Skills["tracked"].Commit != secondCommit || afterRef.Skills["tracked"].Ref != secondCommit {
+			t.Fatalf("changed ref lock entry = %+v, want commit and ref %s", afterRef.Skills["tracked"], secondCommit)
+		}
+		if firstCommit == secondCommit {
+			t.Fatal("catalog commits did not advance")
+		}
+
+		newWork, newRemote, _ := createTrackingCatalog(t)
+		if writeErr := os.WriteFile(filepath.Join(newWork, "skills", "tracked", "version.txt"), []byte("new-source"), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+		runGit(t, newWork, "add", ".")
+		runGit(t, newWork, "commit", "-qm", "new source")
+		runGit(t, newWork, "push", "-q", "origin", "main")
+		sourceCommit := strings.TrimSpace(runCommand(t, newWork, "git", "rev-parse", "HEAD"))
+
+		writeBootstrapFile(t, project, manifest(newRemote, "main"))
+		runCommandWithEnv(t, project, environment, binary, "bootstrap")
+		assertFileContent(t, filepath.Join(project, ".agents", "skills", "tracked", "version.txt"), "new-source")
+		afterSource, err := state.LoadLock(filepath.Join(project, "repertoire.lock.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if afterSource.Skills["tracked"].Commit != sourceCommit || !strings.Contains(afterSource.Skills["tracked"].Source, newRemote) {
+			t.Fatalf("changed source lock entry = %+v, want commit %s from %s", afterSource.Skills["tracked"], sourceCommit, newRemote)
+		}
+	})
+
+	t.Run("bootstrap refuses a pinned commit whose digest differs from the lock", func(t *testing.T) {
+		project, _, environment := bootstrapEnvironment(t)
+		_, remote, firstCommit := createTrackingCatalog(t)
+		writeBootstrapFile(t, project, `schema: 1
+catalogs:
+  tracking:
+    source: file://`+remote+`
+    ref: main
+skills:
+  tracked:
+    catalog: tracking
+    scope: project
+    targets: [agents]
+`)
+		runCommandWithEnv(t, project, environment, binary, "bootstrap")
+		lockPath := filepath.Join(project, "repertoire.lock.json")
+		lock, err := state.LoadLock(lockPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := lock.Skills["tracked"]
+		if entry.Commit != firstCommit || entry.Digest == "" {
+			t.Fatalf("initial lock entry = %+v, want commit %s and a digest", entry, firstCommit)
+		}
+		originalDigest := entry.Digest
+		entry.Digest = strings.Repeat("f", 64)
+		lock.Skills["tracked"] = entry
+		if err := state.SaveLock(lockPath, lock); err != nil {
+			t.Fatal(err)
+		}
+
+		output := runCommandWithEnvError(t, project, environment, binary, "bootstrap")
+		if !strings.Contains(output, originalDigest) || !strings.Contains(output, entry.Digest) {
+			t.Fatalf("digest mismatch output:\n%s", output)
+		}
 	})
 
 	t.Run("scope override flags are rejected", func(t *testing.T) {
@@ -477,6 +677,9 @@ func seedBuiltinCatalogCache(t *testing.T, home string, skills map[string]string
 		t.Fatal(err)
 	}
 	runCommand(t, cacheParent, "git", "clone", "-q", root, "phillarmonic")
+	// A name-only clone left by v1.13.0 is reused only when its origin matches
+	// the registered source.
+	runGit(t, filepath.Join(cacheParent, "phillarmonic"), "remote", "set-url", "origin", "https://github.com/phillarmonic/ai-skills.git")
 }
 
 func userCacheRoot(home string) string {

@@ -2,12 +2,12 @@ package install
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/goccy/go-yaml"
 	"github.com/phillarmonic/repertoire-ai/internal/catalog"
 	"github.com/phillarmonic/repertoire-ai/internal/state"
 )
@@ -43,13 +43,14 @@ func readSkillHeader(root string) (catalog.SkillFrontmatter, []byte, error) {
 }
 
 // skillBody returns everything after a SKILL.md's opening frontmatter block,
-// splitting it the same way catalog.ParseSkillFrontmatter does.
+// splitting it with catalog.SplitSkillFrontmatter so a delimiter inside a
+// frontmatter value is not mistaken for the end of the header.
 func skillBody(content []byte) ([]byte, error) {
-	parts := strings.SplitN(string(content), "---", 3)
-	if len(parts) != 3 || strings.TrimSpace(parts[0]) != "" {
-		return nil, errors.New("invalid YAML frontmatter")
+	_, body, err := catalog.SplitSkillFrontmatter(content)
+	if err != nil {
+		return nil, err
 	}
-	return []byte(parts[2]), nil
+	return body, nil
 }
 
 // renderCommand builds the command file for a slash-only skill: a header
@@ -59,9 +60,15 @@ func skillBody(content []byte) ([]byte, error) {
 // disable-model-invocation in its prose, and reading the raw text would mistake
 // such a skill for one the model must not load.
 func renderCommand(header catalog.SkillFrontmatter, body []byte) ([]byte, error) {
+	commandHeader, err := yaml.Marshal(struct {
+		Description string `yaml:"description"`
+	}{Description: header.Description})
+	if err != nil {
+		return nil, fmt.Errorf("encode command header: %w", err)
+	}
 	var out bytes.Buffer
 	out.WriteString("---\n")
-	fmt.Fprintf(&out, "description: %s\n", yamlScalar(header.Description))
+	out.Write(commandHeader)
 	out.WriteString("---\n\n")
 	out.WriteString(strings.TrimLeft(string(body), "\n"))
 	if !strings.HasSuffix(out.String(), "\n") {
@@ -75,17 +82,6 @@ func renderCommand(header catalog.SkillFrontmatter, body []byte) ([]byte, error)
 		out.WriteString("The steps above say what an empty value means.\n")
 	}
 	return out.Bytes(), nil
-}
-
-// yamlScalar quotes a description that would not survive being written bare.
-// Descriptions routinely contain a colon, which ends a plain scalar.
-func yamlScalar(value string) string {
-	trimmed := strings.TrimSpace(value)
-	if !strings.ContainsAny(trimmed, ":#\"'\n") {
-		return trimmed
-	}
-	escaped := strings.ReplaceAll(trimmed, `\`, `\\`)
-	return `"` + strings.ReplaceAll(escaped, `"`, `\"`) + `"`
 }
 
 // commandDestination is where a target keeps the command for one skill.
@@ -128,7 +124,7 @@ func InstallCommands(
 		destination := commandDestination(target, resolved.Name)
 		record, err := writeCommand(destination, rendered, locked[destination], force)
 		if err != nil {
-			return nil, err
+			return installed, err
 		}
 		record.Target = target.Name
 		installed = append(installed, record)
@@ -170,7 +166,7 @@ func writeCommand(destination string, content []byte, previous state.LockCommand
 	if exists {
 		managedAndUnchanged := previous.Digest != "" && matches
 		if !managedAndUnchanged && !force {
-			return state.LockCommand{}, fmt.Errorf("command %s is unmanaged or locally modified; use --force to replace it", destination)
+			return state.LockCommand{}, commandConflictError(destination)
 		}
 	}
 	// #nosec G306 -- command files follow the shared 0644 convention
@@ -211,11 +207,19 @@ func PlanCommands(resolved ResolvedSkill, targets []Target, previous *state.Lock
 		if err != nil {
 			return nil, err
 		}
-		plans = append(plans, SkillCopyPlan{
+		plan := SkillCopyPlan{
 			Skill: resolved.Name, Target: target.Name, Path: destination, Action: action,
-		})
+		}
+		if action == SkillCopyRefuseModified || action == SkillCopyRefuseUnmanaged {
+			plan.Err = commandConflictError(destination)
+		}
+		plans = append(plans, plan)
 	}
 	return plans, nil
+}
+
+func commandConflictError(destination string) error {
+	return fmt.Errorf("command %s is unmanaged or locally modified; use --force to replace it", destination)
 }
 
 // PlanRemoveCommands classifies the recorded command files a removal would

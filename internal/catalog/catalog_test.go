@@ -106,6 +106,123 @@ func TestMaterializeLocalAndTrackingGitCatalog(t *testing.T) {
 	}
 }
 
+func TestDashPrefixedCatalogSourceAndRefAreRefusedBeforeGitStarts(t *testing.T) {
+	tests := []struct {
+		name         string
+		registration state.CatalogRegistration
+	}{
+		{
+			name:         "source",
+			registration: state.CatalogRegistration{Source: "--upload-pack=touch /tmp/repertoire-pwned"},
+		},
+		{
+			name:         "ref",
+			registration: state.CatalogRegistration{Source: "https://example.test/team/skills.git", Ref: "--upload-pack=touch /tmp/repertoire-pwned"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			marker := installRecordingGit(t)
+			manager, err := NewManager(filepath.Join(t.TempDir(), "cache"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, materializeErr := manager.Materialize(Source{Name: "danger", Registration: test.registration}, false)
+			if materializeErr == nil || !strings.Contains(materializeErr.Error(), "danger") {
+				t.Fatalf("Materialize error = %v, want an error naming catalog danger", materializeErr)
+			}
+			if invoked, readErr := os.ReadFile(marker); readErr == nil {
+				t.Fatalf("git was started with:\n%s", invoked)
+			}
+		})
+	}
+}
+
+func TestManifestRejectsDashPrefixedCatalogSourceAndRef(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "source",
+			body: "schema: 1\ncatalogs:\n  danger:\n    source: --upload-pack=touch /tmp/repertoire-pwned\n",
+		},
+		{
+			name: "ref",
+			body: "schema: 1\ncatalogs:\n  danger:\n    source: https://example.test/team/skills.git\n    ref: --upload-pack=touch /tmp/repertoire-pwned\n",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "repertoire.yaml")
+			if err := os.WriteFile(path, []byte(test.body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, loadErr := state.LoadManifest(path)
+			if loadErr == nil || !strings.Contains(loadErr.Error(), "danger") {
+				t.Fatalf("LoadManifest error = %v, want an error naming catalog danger", loadErr)
+			}
+		})
+	}
+}
+
+func TestCatalogSourceVariantsStillValidateAndClone(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{
+		"https://example.test/team/skills.git",
+		"git@github.com:acme/skills.git",
+		"user@example.test:acme/skills.git",
+		filepath.Join(t.TempDir(), "local"),
+	} {
+		manifest := state.NewManifest()
+		manifest.Catalogs["team"] = state.CatalogRegistration{Source: source, Ref: "main"}
+		if err := manifest.Validate(); err != nil {
+			t.Fatalf("Validate source %q: %v", source, err)
+		}
+	}
+
+	repository := createCacheTestRepository(t, "still-clones")
+	manager, err := NewManager(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloned, err := manager.Materialize(Source{
+		Name:         "team",
+		Registration: state.CatalogRegistration{Source: "file://" + repository, Ref: "main"},
+	}, false)
+	if err != nil {
+		t.Fatalf("clone file catalog: %v", err)
+	}
+	if cloned.Manifest.Catalog == nil || cloned.Manifest.Catalog.Name != "example" {
+		t.Fatalf("unexpected cloned catalog: %+v", cloned.Manifest)
+	}
+
+	localRoot := t.TempDir()
+	writeCatalog(t, localRoot)
+	local, err := manager.Materialize(Source{
+		Name:         "local",
+		Registration: state.CatalogRegistration{Source: localRoot},
+	}, false)
+	if err != nil {
+		t.Fatalf("materialize local catalog: %v", err)
+	}
+	if local.Manifest.Catalog == nil || local.Manifest.Catalog.Name != "example" {
+		t.Fatalf("unexpected local catalog: %+v", local.Manifest)
+	}
+}
+
+func installRecordingGit(t *testing.T) string {
+	t.Helper()
+	fakeBin := t.TempDir()
+	marker := filepath.Join(fakeBin, "git-invoked")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + marker + "\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(fakeBin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return marker
+}
+
 func writeCatalog(t *testing.T, root string) {
 	t.Helper()
 	content := "schema: 1\ncatalog:\n  name: example\n  skills:\n    demo:\n      path: skills/demo\n"

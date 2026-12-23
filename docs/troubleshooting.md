@@ -18,7 +18,8 @@ repertoire doctor
 
 It audits both the current project and your global installation and prints
 each problem with a suggested remedy. `repertoire doctor --fix` applies those
-remedies. See [`doctor`](commands.md#doctor-diagnose-and-repair) for the
+remedies, and overwrites any managed copy you edited by hand, so save edits you
+want to keep first. See [`doctor`](commands.md#doctor-diagnose-and-repair) for the
 escalation path from there.
 
 ## `no supported agent clients detected; use --target <name> or --target all`
@@ -77,6 +78,16 @@ repertoire self-update
 If you installed from a script or package manager, reinstall with that method
 instead, then retry the command.
 
+## `catalog registration "<name>" source must not start with a dash`
+
+**What it means.** A catalog `source` or `ref` in `repertoire.yaml` begins with
+`-`. Git would read such a value as an option instead of a repository or ref,
+so Repertoire refuses the manifest before running Git.
+
+**What to do.** Correct the `source` or `ref` in the catalog registration. Use a
+normal URL, SSH address, or local path, and a branch, tag, or commit name that
+does not begin with `-`.
+
 ## `catalog "<name>" is already registered from <source>; pass --name`
 
 **What it means.** One-shot `add` derived a catalog name (from the repo
@@ -96,6 +107,44 @@ register it and install in one step, or `repertoire catalog add <source>
 --name <name>` if you only want the catalog. If the catalog was recently
 updated, run `repertoire catalog update` to refresh the cache.
 
+## `catalog "<name>" pinned commit <commit> is not available`
+
+**What it means.** The lock records the catalog commit a skill came from, and
+Repertoire tried to check out exactly that commit. It was not in the catalog
+cache, and fetching once from the catalog source did not bring it back. The
+commit was removed or rewritten upstream, or the catalog source could not be
+reached.
+
+**What to do.** Check that the catalog source is reachable, then refresh the
+catalogs and reinstall what the project declares:
+
+```bash
+repertoire sync
+```
+
+If the commit was removed upstream, `sync` resolves the manifest's current
+catalog ref and records the new commit in `repertoire.lock.json`. Review that
+change before committing the lock.
+
+## `relocate lock entry "<name>": ...; run "repertoire doctor --reset --yes" to rebuild the lock`
+
+**What it means.** The project lock records an install location or artifact
+destination that cannot be mapped inside the current checkout. It escapes the
+project root, traverses a symlink, or does not match any target install path,
+so the checkout that wrote it cannot be derived. Repertoire refuses the lock
+before writing or deleting anything.
+
+**What to do.** If the lock is committed and came from another clone, check
+that the entry names a supported target and a real install path. Otherwise
+rebuild the project's lock and reinstall what `repertoire.yaml` declares:
+
+```bash
+repertoire doctor --reset --yes
+```
+
+The reset discards project lock entries that cannot be rebased and reinstalls
+inside the current checkout; it does not touch paths outside the project root.
+
 ## `target is unmanaged or locally modified; use --force`
 
 **What it means.** The destination already has content Repertoire does not
@@ -107,10 +156,60 @@ yours and you want to keep it, leave it and skip that target or copy your
 edits into a skill in your own catalog. If you are happy to discard it, rerun
 with `--force`.
 
+## `JSON destination contains conflicting unmanaged entries; use --force`
+
+**What it means.** A `json-merge` hook or integration would add a key to an
+existing JSON file where an unmanaged entry already holds a different value.
+The same check covers a `markdown-section` whose managed section was edited by
+hand, a copied artifact in a modified or unmanaged file, and a command file
+that Repertoire did not write.
+
+**What to do.** Reconcile the file named in the error, then rerun the same
+command without `--force`. Repertoire checks these conflicts before copying
+anything, so the failed run leaves the skill directories, managed files and
+`repertoire.lock.json` unchanged. Pass `--force` only when you want to
+overwrite the conflicting content.
+
+## A failed install left the lockfile with a partial entry
+
+**What it means.** The install passed its conflict checks and then failed while
+writing, for example because a destination directory was read-only. Repertoire
+records every file it managed to write in `repertoire.lock.json` before
+returning the original error, so nothing it wrote is left unowned.
+
+**What to do.** Fix the underlying problem (permissions, disk space, a vanished
+catalog cache) and rerun the same command without `--force`. The lock already
+recognises the files that were written, so the retry completes the install
+instead of refusing them as unmanaged.
+
 ## `target is locally modified; use --force` (on remove)
 
 Same cause as above, on `remove`. Review the copy, then rerun with `--force`
 to delete it anyway.
+
+## `target is locally modified at <path>; use --force` (when dropping a target)
+
+**What it means.** You reinstalled a skill with fewer targets (for example
+`--target codex` after installing to `claude` and `codex`), and the copy for
+the dropped target has edits since Repertoire installed it. Repertoire refuses
+to delete an edited copy unless you force it, and checks this before writing
+anything, so the failed run leaves the kept targets and the lock unchanged.
+
+**What to do.** Look at the directory named in the error. Move your edits
+somewhere safe if you want them, or rerun the same command with `--force` to
+remove the dropped copy. A directory shared with a kept target is never
+removed.
+
+## `leftover-target-copy` from `repertoire doctor`
+
+**What it means.** A copy of an installed skill sits at a target the lock does
+not list, and its content still matches the locked digest. An older release
+left the directory behind when the target was dropped. Doctor reports it and
+does not delete it.
+
+**What to do.** Reinstall with that target to record it in the lock and keep
+the copy, or delete the directory by hand if no agent uses it. `doctor --fix`
+will leave it in place.
 
 ## I edited an installed skill and now `update` refuses to touch it
 
@@ -181,7 +280,7 @@ selected or when files are edited by hand.
 
 ```bash
 repertoire doctor          # see what is wrong
-repertoire doctor --fix    # repair it
+repertoire doctor --fix    # repair it, discarding hand edits
 repertoire doctor --reset --yes   # last resort: reinstall everything for this project
 ```
 

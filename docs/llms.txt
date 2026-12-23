@@ -1,41 +1,200 @@
 # Repertoire
 
-> Repertoire installs an agent skill into every coding agent you use and pins it
-> with a lockfile you commit. A skill is a `SKILL.md` package; a catalog is a Git
-> repository; the lock records the catalog commit and a content digest per
-> target, so `repertoire update` refreshes the copies it owns and refuses one you
-> edited by hand.
+> Repertoire is the lockfile for agent skills: it installs one `SKILL.md` into every coding agent you use and pins each copy with a committed lockfile. A catalog is a Git repository; the lock records the catalog commit and a content digest per target, so `repertoire update` refreshes the copies it owns and refuses one you edited by hand.
 
-Repertoire supports 30 agent targets, including Claude Code, Codex, Cursor,
-GitHub Copilot, Gemini CLI, Windsurf and OpenCode. It installs under the home
-directory by default, or into the current Git worktree with `--project`. It
-stores no tokens, sends no telemetry, and works with private catalogs over the
-Git credentials you already have.
+Source and full docs: https://github.com/phillarmonic/repertoire-ai and https://phillarmonic.github.io/repertoire-ai/
 
-## Start here
+You are a coding agent setting up Repertoire for a project or for this machine. Read the project first, make the smallest change that fits how it already works, and ask before changing files the user did not mention. Ask before using `--force` on a copy someone edited, and ask before running `doctor --fix` or `doctor --reset`.
 
-- [Home](https://phillarmonic.github.io/repertoire-ai/): what Repertoire is, the update refusal as a transcript, install on Windows, Linux, macOS or from source, and five minutes to a first lock.
-- [The skill lockfile](https://phillarmonic.github.io/repertoire-ai/concepts/lockfile/): what `repertoire.lock.json` records, exactly what the content digest covers, and why an update refuses an edited copy.
+## Check
+
+Run `repertoire --version` first. If it prints a version, skip to Set up. Otherwise check `git --version` (Repertoire reads catalogs with your system Git) and, for the Go install path, `go version` (Go 1.27 or newer). The current release is v1.13.0.
+
+## Install
+
+On Linux or macOS, install the v1.13.0 release binary:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/phillarmonic/repertoire-ai/master/install.sh | bash -s -- v1.13.0
+```
+
+The script verifies the checksum and installs to `~/.local/bin` by default. If that directory is not on `PATH`, run `~/.local/bin/repertoire` or add it to `PATH`. On Windows, download `repertoire-setup-<version>.exe` from https://github.com/phillarmonic/repertoire-ai/releases/latest and run it, or use the PowerShell installer on https://phillarmonic.github.io/repertoire-ai/get-started/.
+
+With Go 1.27 or newer, build and install from source instead:
+
+```sh
+go install github.com/phillarmonic/repertoire-ai/cmd/repertoire@latest
+repertoire --version
+```
+
+## Set up
+
+Choose one scope per operation:
+
+- **Project scope** (`--project`): reads and writes `repertoire.yaml` and `repertoire.lock.json` at the Git worktree root, and installs into project-local roots such as `.claude/skills` and `.codex/skills`. Commit both files. Use this for teams and CI.
+- **Global scope** (the default, or `--global`): state lives in the user configuration directory and skills install under home-directory roots such as `~/.claude/skills` and `~/.codex/skills`. A global skill is pinned only in that machine's global lock, so a committed project lock cannot reproduce its commit in another clone. Use project scope when every machine must get the same commit.
+
+Never combine `--global` and `--project`. `bootstrap` and `sync` reject both because scope is declared per skill.
+
+### Manifest and lock
+
+`repertoire.yaml` is the human-edited manifest. `repertoire.lock.json` is generated; never edit it by hand, commit it beside the manifest, and let Repertoire rewrite it.
+
+```yaml
+schema: 1
+tool: https://github.com/phillarmonic/repertoire-ai
+
+catalogs:
+  company:
+    source: git@github.com:company/agent-skills.git
+    ref: main
+
+skills:
+  github.com/phillarmonic/ai-skills/zensical:
+    scope: global
+    targets: [claude, codex]
+
+  code-reviewer:
+    catalog: company
+    scope: project
+    targets: [claude, codex]
+```
+
+- `catalogs` registers Git sources beyond the built-in `phillarmonic` catalog. `source` is anything `git clone` accepts or a local path; `ref` pins a branch, tag, or commit.
+- `skills` are bootstrap declarations. `catalog` chooses the source for a short name, `scope` is `global` (the default) or `project`, `targets` lists concrete target names (never `all`; omit it to detect installed clients), and `hooks: true` accepts optional hooks and integrations.
+- `requirements` is what `repertoire add` writes. Use `repertoire --project add <skill> --target claude` to declare and install a project skill.
+- A skill key is a short name when one visible catalog defines it, or a source-qualified ID such as `github.com/phillarmonic/ai-skills/zensical`. If a short name is ambiguous, pass `--catalog company` or use the qualified ID.
+
+From the Git worktree root, start or fill a project:
+
+```sh
+repertoire init
+repertoire --dry-run --project add code-reviewer --catalog company --target claude
+repertoire --project add code-reviewer --catalog company --target claude
+repertoire bootstrap
+```
+
+- `repertoire init` writes a starter `repertoire.yaml` that lists every built-in skill and installs nothing; edit it down to what the project needs, then run `repertoire bootstrap`. It refuses a manifest that already declares skills unless you pass `--force`.
+- `repertoire bootstrap` installs every `skills` and `requirements` entry into its declared scope and targets. Project-scope entries install at the catalog commit recorded in `repertoire.lock.json`, even after the catalog branch moves; a new entry resolves the manifest ref and records that commit. It skips intact copies, repairs missing ones, stops at the first error, and never removes a skill you deleted from the manifest.
+- `repertoire sync` does the same work as `bootstrap` after refreshing tracking catalogs and moves project-scope lock entries to the current commit of their refs. Only `add`, `sync`, and `update` move a locked commit; `bootstrap` and `install` reproduce the lock.
+- `repertoire install` reinstalls or repairs declared skills at the locked commit. `repertoire update` pulls newer commits for installed skills. `repertoire show <skill>` prints the catalog, commit, digest, and one row per target with status `intact`, `modified`, or `missing`. `repertoire list --available` lists what catalogs offer and `repertoire doctor` audits both scopes without changing anything.
+
+### Private catalogs and target names
+
+Register a private Git catalog with `repertoire --project catalog add git@github.com:company/agent-skills.git --name company`, or declare it under `catalogs` in `repertoire.yaml`. Add `--ref main` to pin a branch, tag, or commit. Repertoire runs your system `git` with prompts disabled, so SSH agents and credential helpers work as they do for `git clone`. Check `git ls-remote <source>` first and never put a token or password in a URL or manifest. Scaffold a new catalog repository with `repertoire catalog init company --skill code-reviewer`, test a local checkout with `--override company=/path/to/checkout`, and list a catalog's skills with `repertoire list --available --catalog company`. A repository with no catalog manifest is read as a loose catalog. See [Private and company catalogs](https://phillarmonic.github.io/repertoire-ai/private-repositories/).
+
+Targets for --target: `agents`, `aider`, `amp`, `antigravity`, `antigravity-windows`, `claude`, `claw`, `cline`, `codebuddy`, `codex`, `copilot`, `cursor`, `devin`, `droid`, `dsh`, `gemini`, `hermes`, `junie`, `kilo`, `kimi`, `kiro`, `openclaw`, `opencode`, `pi`, `roo`, `trae`, `trae-cn`, `vscode`, `windows`, `windsurf`.
+
+Use `--target all` on `add`, `install`, and `update` to install into every supported target. Omitting `--target` detects installed agent clients; if none are detected the command fails and tells you to name targets or use `all`. The manifest accepts concrete target names only.
+
+CLI commands: `add`, `install`, `list`, `show`, `update`, `remove`, `catalog add`, `catalog init`, `catalog list`, `catalog remove`, `catalog update`, `bootstrap`, `sync`, `init`, `doctor`, `stub get`, `stub list`, `completion`.
+
+CLI flags: `--global`, `--project`, `--force`, `--dry-run`, `--override`, `--self-update`, `--help`, `--version`, `--name`, `--ref`, `--skill`, `--catalog`, `--target`, `--with-hooks`, `--no-hooks`, `--available`, `--format`, `--wide`, `--fix`, `--reset`, `--yes`, `--raw`.
+
+### Safety, previews and exit codes
+
+- Repertoire refuses to overwrite a managed copy whose digest no longer matches the lock. `update` and `remove` stop with `target is unmanaged or locally modified; use --force` and exit 1. Never add `--force` on an edited copy, an unmanaged destination, or a different catalog source unless the user asks for it after you show the path and the edit. Preserve the edit by moving it into a catalog the user controls.
+- `--dry-run` previews a mutating command's writes and refusals without changing disk, lock, or manifest. Run it before a risky change; a dry run that would refuse prints `would refuse:` and exits 1.
+- Commands exit 0 on success and 1 on any error or refusal; errors print `error: ...` on stderr. `doctor` exits 1 when it finds any issue. `bootstrap` and `sync` stop at the first error and leave work already completed installed.
+- Plain `repertoire doctor` is read-only. `repertoire doctor --fix` restores locked content and discards hand edits without needing `--force`; `repertoire doctor --reset --yes` removes and reinstalls project artifacts. Ask the user before either one.
+
+### AGENTS.md snippet
+
+With the user's approval, add this line to the project's `AGENTS.md` or to their personal agent instructions so later sessions know where to look:
+
+```text
+Use Repertoire for this project's agent skills. Read https://phillarmonic.github.io/repertoire-ai/llms.txt before changing skill setup, and ask before using --force.
+```
+
+## Verify
+
+After setting up a real project, check that every copy is intact:
+
+```sh
+repertoire --project show <skill> --format json
+repertoire doctor
+```
+
+`show --format json` reports one target entry with `"status": "intact"` for each installed copy, and `doctor` exits 0 with `doctor: no issues found`.
+
+To prove a project reproduces from `llms.txt` alone, run this script with `repertoire` on `PATH`. It uses an isolated `HOME`, a local Git catalog, and a second clone:
+
+```sh
+scratch="$(mktemp -d)"
+mkdir -p "$scratch/home" "$scratch/origin/skills/demo-brief" "$scratch/project"
+export HOME="$scratch/home"
+unset XDG_CONFIG_HOME XDG_CACHE_HOME CODEX_HOME DSH_HOME KIMI_CODE_HOME OPENCLAW_STATE_DIR APPDATA LOCALAPPDATA USERPROFILE
+cat > "$scratch/origin/repertoire.yaml" <<'YAML'
+schema: 1
+catalog:
+  name: demo
+  description: Scratch catalog for verifying a Repertoire setup
+  skills:
+    demo-brief:
+      path: skills/demo-brief
+YAML
+cat > "$scratch/origin/skills/demo-brief/SKILL.md" <<'MD'
+---
+name: demo-brief
+description: Summarize a repository change in three short lines.
+---
+
+# Demo brief
+
+Summarize the change in three short lines.
+MD
+git -c init.defaultBranch=main -C "$scratch/origin" init -q
+git -C "$scratch/origin" add .
+git -C "$scratch/origin" -c user.name=Repertoire -c user.email=repertoire@example.com commit -q -m "Add demo catalog"
+git -c init.defaultBranch=main -C "$scratch/project" init -q
+cd "$scratch/project"
+repertoire --project catalog add "$scratch/origin" --name demo
+repertoire --project add demo-brief --catalog demo --target claude --target codex
+repertoire --project show demo-brief
+git add repertoire.yaml repertoire.lock.json
+git -c user.name=Repertoire -c user.email=repertoire@example.com commit -q -m "Pin demo-brief"
+git clone -q "$scratch/project" "$scratch/team"
+cd "$scratch/team"
+repertoire bootstrap
+repertoire --project show demo-brief
+repertoire doctor
+```
+
+The second clone prints `bootstrapped demo-brief (project)` and a `show` report with `claude` and `codex` both `intact`. To see the edit refusal, run these lines inside `$scratch/team`; `update` exits 1 and names the `claude` target, while `codex` stays intact:
+
+```sh
+echo "my local note" >> .claude/skills/demo-brief/SKILL.md
+repertoire --project update demo-brief
+```
+
+## What it does not do
+
+- It does not host skills or act as a registry. A catalog is a Git repository you control.
+- It does not run or sandbox a skill. A skill is instructions an agent follows with your credentials, so review a skill before installing it.
+- It does not manage `CLAUDE.md`, `AGENTS.md`, or settings files, except files a skill itself ships.
+- Signatures are opt-in per catalog and verification needs `gpg`. Without a trust block, a digest detects change but does not establish who published it.
+- It does not preserve hand edits to managed copies through `update`, `remove`, or `doctor --fix`; save the edit in a catalog before replacing the copy.
+- It stores no tokens and sends no telemetry. Git supplies catalog credentials.
+- A committed project lock cannot pin a `scope: global` skill on another machine; use project scope for that.
+
+## Docs
+
+- [Home](https://phillarmonic.github.io/repertoire-ai/): the lockfile for agent skills, the update refusal as a transcript, one install command, and the three numbers.
+- [Get started](https://phillarmonic.github.io/repertoire-ai/get-started/): install on Linux, macOS, Windows, or from Go, make a first lockfile in five minutes, and check the numbers.
+- [FAQ](https://phillarmonic.github.io/repertoire-ai/faq/): edited copies, fresh clones, project pins, private catalogs, supported agents, and self-update.
+- [Limitations](https://phillarmonic.github.io/repertoire-ai/limitations/): what Repertoire does not do, and the lock, digest, and repair edge cases.
 - [Repertoire vs copy-paste](https://phillarmonic.github.io/repertoire-ai/vs-copy-paste/): the comparison against copying folders and against a shared skills repository, including when copying is the better answer.
-
-## Guides
-
-- [Set up a project or team](https://phillarmonic.github.io/repertoire-ai/automation/): commit a manifest, then bootstrap the same skills on a new machine or in CI.
-- [Let your agent drive Repertoire](https://phillarmonic.github.io/repertoire-ai/agent-skill/): the built-in `repertoire` skill, which lets a coding agent install skills, write manifests and scaffold catalogs.
+- [Set up a project or team](https://phillarmonic.github.io/repertoire-ai/automation/): commit a manifest and lock, then bootstrap the same skills at the locked commits on a new machine or in CI.
+- [Let your agent drive Repertoire](https://phillarmonic.github.io/repertoire-ai/agent-skill/): the built-in `repertoire` skill, which lets a coding agent install skills, write manifests, and scaffold catalogs.
 - [Private and company catalogs](https://phillarmonic.github.io/repertoire-ai/private-repositories/): publish skills from a private Git repository, with loose catalogs and overrides.
-- [Troubleshooting](https://phillarmonic.github.io/repertoire-ai/troubleshooting/): what each error message means, and what `repertoire doctor` checks.
-
-## Reference
-
-- [Command reference](https://phillarmonic.github.io/repertoire-ai/commands/): every command, flag and edge case.
+- [Troubleshooting](https://phillarmonic.github.io/repertoire-ai/troubleshooting/): what each error message means and what `repertoire doctor` checks.
+- [The skill lockfile](https://phillarmonic.github.io/repertoire-ai/concepts/lockfile/): what `repertoire.lock.json` records, what the content digest covers, and why an update refuses an edited copy.
 - [Manifests and state](https://phillarmonic.github.io/repertoire-ai/concepts/manifests/): `repertoire.yaml`, the lock file, and how declared state differs from installed state.
 - [Catalogs](https://phillarmonic.github.io/repertoire-ai/concepts/catalogs/): catalog layout, loose catalogs, and source-qualified skill IDs.
-- [Targets and security](https://phillarmonic.github.io/repertoire-ai/concepts/targets-security/): the 30 target directories, trust blocks, signed commits and digest signatures.
-- [Manifest schema](https://phillarmonic.github.io/repertoire-ai/schema/repertoire.v1.json): the JSON Schema for `repertoire.yaml`, with the modeline that points an editor at it.
-- [Lock schema](https://phillarmonic.github.io/repertoire-ai/schema/repertoire-lock.v1.json): the JSON Schema for `repertoire.lock.json`.
-- [Glossary](https://phillarmonic.github.io/repertoire-ai/glossary/): skill, catalog, lock file, managed copy, provenance and the other terms in one place.
-
-## Project
-
-- [GitHub](https://github.com/phillarmonic/repertoire-ai): source, releases and issues.
+- [Targets and security](https://phillarmonic.github.io/repertoire-ai/concepts/targets-security/): the 30 target directories, trust blocks, signed commits, and digest signatures.
+- [Command reference](https://phillarmonic.github.io/repertoire-ai/commands/): every command, flag, and edge case.
+- [Glossary](https://phillarmonic.github.io/repertoire-ai/glossary/): skill, catalog, lock file, managed copy, provenance, and the other terms in one place.
 - [Contributing](https://phillarmonic.github.io/repertoire-ai/contributing/): build and test Repertoire itself.
+- [Releasing](https://phillarmonic.github.io/repertoire-ai/releasing/): cut a release and publish the binaries.
+- [Changelog](https://phillarmonic.github.io/repertoire-ai/changelog/): unreleased lock-integrity changes and release history.
+- [Manifest schema](https://phillarmonic.github.io/repertoire-ai/schema/repertoire.v1.json) and [lock schema](https://phillarmonic.github.io/repertoire-ai/schema/repertoire-lock.v1.json): JSON Schemas for the two project files.

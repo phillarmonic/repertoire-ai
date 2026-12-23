@@ -120,6 +120,9 @@ func doctorEnvironment(overrideFlags *[]string) (*doctor.Env, error) {
 	if err != nil {
 		return nil, err
 	}
+	if relocateErr := installer.RelocateProjectLock(&projectLock, projectScope.Root); relocateErr != nil {
+		return nil, relocateErr
+	}
 	env.ProjectRoot = projectScope.Root
 	env.HasProject = true
 	env.ProjectScope = projectScope
@@ -165,6 +168,15 @@ func runDoctorReset(command *cobra.Command, yes, force bool, overrideFlags *[]st
 	if err != nil {
 		return err
 	}
+	lockUnreadable := false
+	if relocateErr := installer.RelocateProjectLock(&projectLock, projectScope.Root); relocateErr != nil {
+		// Reset is the recovery path for a lock whose recorded paths cannot be
+		// trusted. Drop its entries without touching any path it names; the
+		// forced bootstrap below rebuilds them inside this checkout.
+		_, _ = fmt.Fprintf(command.ErrOrStderr(), "warning: ignoring project lock: %v\n", relocateErr)
+		projectLock = state.NewLock()
+		lockUnreadable = true
+	}
 	globalScope, err := state.ResolveScope(state.ScopeOptions{Global: true, Directory: projectScope.Root})
 	if err != nil {
 		return err
@@ -173,27 +185,32 @@ func runDoctorReset(command *cobra.Command, yes, force bool, overrideFlags *[]st
 	if err != nil {
 		return err
 	}
-	for name, entry := range projectLock.Skills {
-		if err := installer.RemoveArtifacts(entry.Artifacts, projectScope.Root, true); err != nil {
-			return fmt.Errorf("reset %q: %w", name, err)
-		}
-		targets, err := installer.ResolveTargets(projectScope, entry.Targets, "")
-		if err == nil {
-			if err := installer.Remove(name, targets, entry, true); err != nil {
+	if !lockUnreadable {
+		for _, name := range sortedMapKeys(projectLock.Skills) {
+			entry := projectLock.Skills[name]
+			targets, resolveErr := installer.ResolveTargets(projectScope, entry.Targets, "")
+			if resolveErr != nil {
+				writeRemovalWarning(command.ErrOrStderr(), "warning: could not resolve targets for %s: %v\n", name, resolveErr)
+				targets = nil
+			}
+			if err := removeSkillFiles(projectScope, &projectLock, name, entry, targets, true, command.ErrOrStderr()); err != nil {
 				return fmt.Errorf("reset %q: %w", name, err)
 			}
+			delete(projectLock.Skills, name)
 		}
-		delete(projectLock.Skills, name)
 	}
 	if err := state.SaveLock(projectScope.LockPath, projectLock); err != nil {
 		return err
 	}
-	for name, entry := range globalLock.Projects[projectScope.Root] {
-		if err := installer.RemoveArtifacts(entry.Artifacts, projectScope.Root, true); err != nil {
-			return fmt.Errorf("reset %q project pointers: %w", name, err)
+	if pointers, exists := globalLock.Projects[projectScope.Root]; exists {
+		for _, name := range sortedMapKeys(pointers) {
+			entry := pointers[name]
+			if err := removeProjectPointers(projectScope.Root, name, entry.Artifacts, true, command.ErrOrStderr()); err != nil {
+				return fmt.Errorf("reset %q project pointers: %w", name, err)
+			}
 		}
+		delete(globalLock.Projects, projectScope.Root)
 	}
-	delete(globalLock.Projects, projectScope.Root)
 	if err := state.SaveLock(globalScope.LockPath, globalLock); err != nil {
 		return err
 	}
@@ -210,12 +227,24 @@ func runDoctorGlobalReset(command *cobra.Command, yes bool, overrideFlags *[]str
 	if err != nil {
 		return err
 	}
+	globalLock, err := state.LoadLock(globalScope.LockPath)
+	if err != nil {
+		return err
+	}
+	projectRoots := sortedMapKeys(globalLock.Projects)
 	if !yes {
 		_, _ = fmt.Fprintf(
 			command.OutOrStdout(),
-			"Remove every globally managed skill and reset the local configuration at %s? [y/N] ",
+			"Remove every globally managed skill and reset the local configuration at %s?",
 			globalScope.Root,
 		)
+		if len(projectRoots) > 0 {
+			_, _ = fmt.Fprintln(command.OutOrStdout(), "\nThis also removes managed content from these project directories:")
+			for _, projectRoot := range projectRoots {
+				_, _ = fmt.Fprintf(command.OutOrStdout(), "  %s\n", projectRoot)
+			}
+		}
+		_, _ = fmt.Fprint(command.OutOrStdout(), " [y/N] ")
 		answer, readErr := bufio.NewReader(command.InOrStdin()).ReadString('\n')
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			return readErr
@@ -229,20 +258,29 @@ func runDoctorGlobalReset(command *cobra.Command, yes bool, overrideFlags *[]str
 		}
 	}
 
-	globalLock, err := state.LoadLock(globalScope.LockPath)
-	if err != nil {
-		return err
-	}
-	for name, entry := range globalLock.Skills {
-		if removeErr := installer.RemoveArtifacts(entry.Artifacts, globalScope.Root, true); removeErr != nil {
+	for _, name := range sortedMapKeys(globalLock.Skills) {
+		entry := globalLock.Skills[name]
+		targets, resolveErr := installer.ResolveTargets(globalScope, entry.Targets, "")
+		if resolveErr != nil {
+			writeRemovalWarning(command.ErrOrStderr(), "warning: could not resolve targets for %s: %v\n", name, resolveErr)
+			targets = nil
+		}
+		if removeErr := removeSkillFiles(globalScope, &globalLock, name, entry, targets, true, command.ErrOrStderr()); removeErr != nil {
 			return fmt.Errorf("reset %q: %w", name, removeErr)
 		}
-		targets, resolveErr := installer.ResolveTargets(globalScope, entry.Targets, "")
-		if resolveErr == nil {
-			if removeErr := installer.Remove(name, targets, entry, true); removeErr != nil {
-				return fmt.Errorf("reset %q: %w", name, removeErr)
+		delete(globalLock.Skills, name)
+	}
+	// Remove any project pointers the skills loop did not reach, such as an
+	// entry left behind after the global skill record itself was lost.
+	for _, projectRoot := range sortedMapKeys(globalLock.Projects) {
+		skills := globalLock.Projects[projectRoot]
+		for _, name := range sortedMapKeys(skills) {
+			entry := skills[name]
+			if removeErr := removeProjectPointers(projectRoot, name, entry.Artifacts, true, command.ErrOrStderr()); removeErr != nil {
+				return fmt.Errorf("reset %q project pointers: %w", name, removeErr)
 			}
 		}
+		delete(globalLock.Projects, projectRoot)
 	}
 
 	manager, err := newCatalogManager("", *overrideFlags)

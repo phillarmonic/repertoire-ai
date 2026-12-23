@@ -8,9 +8,103 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
 ### Fixed
 
 ### Security
+
+## [1.14.0] - 2026-12-23
+
+### Added
+
+### Changed
+
+- `bootstrap` and `install` now install each project-scope skill at the catalog
+  commit recorded in `repertoire.lock.json` instead of the catalog ref's
+  current tip. A fresh machine or CI job therefore gets the committed version,
+  and a pinned commit whose content digest differs from the lock is refused
+  with both digests named. `sync`, `update`, and `add` remain the commands that
+  move a locked commit; changing a catalog's `source` or `ref` in the manifest
+  still takes effect. `--dry-run` reports the commit a locked install would
+  use.
+- A `scope: global` skill is recorded only in the per-machine global lock, so
+  the committed project lock cannot pin it on another machine; a fresh machine
+  resolves the current catalog ref on its first bootstrap.
+
+### Fixed
+
+- Skill frontmatter now ends only at a delimiter line, so a description
+  containing three dashes no longer splits the header early. That used to
+  truncate the description and drop `disable-model-invocation` (so no command
+  file was written for the slash-only skill), and the generated body could
+  start in the remaining frontmatter; CRLF files split the same way. Command
+  files are now encoded with the YAML library, so a description starting with
+  `[`, `*`, `&`, `@`, or `- ` installs to a command file that parses as YAML
+  and returns the original description instead of failing to parse or decoding
+  to a different value. Plain descriptions render byte for byte as before, so
+  recorded command digests stay valid.
+- `repertoire --self-update` now offers a release only when it is newer than
+  the running version. A binary ahead of the newest compatible release used to
+  be prompted and replaced with that older release; it now reports that it is
+  ahead and exits without prompting or changing the executable. Prereleases
+  compare by semantic version, and dev or unparseable versions are still
+  offered the latest release.
+- `repertoire doctor --reset` and `--reset --global` now remove every file
+  recorded in the locks, including OpenCode command files and project pointers
+  a global skill wrote into other checkouts. A global reset lists the affected
+  project directories in its confirmation prompt and warns with the path when a
+  recorded project directory is gone or cannot be written, continuing with the
+  rest. Text outside managed markers in `AGENTS.md` is kept, and a fresh
+  install succeeds without `--force` immediately after either reset.
+- Reinstalling a skill with fewer targets now removes the managed copies and
+  command files of the dropped targets instead of leaving them behind. An
+  edited dropped copy stops the command before anything changes unless
+  `--force` is passed, and a directory shared with a kept target is kept.
+  `--dry-run` lists the removals, and `repertoire doctor` reports a leftover
+  copy matching the locked digest at a target the lock no longer lists without
+  deleting it.
+- A failed install now leaves the project recoverable. A managed hook,
+  artifact or command file conflict is detected before anything is written, so
+  the skill directories and lock stay unchanged and the same command succeeds
+  once the conflict is fixed without `--force`. If an install fails partway
+  after those checks, every file already written is recorded in the lock and
+  the retry completes without `--force` instead of reporting the copies as
+  unmanaged.
+- The content digest no longer hashes raw permission bits, so one commit gives
+  the same digest under any umask. Regular files normalize by their owner
+  execute bit, directories to `0755`, and symlinks to one fixed mode. A copy
+  locked by an older release under another umask is still accepted when
+  checking the installed copy, and the next lock write records the canonical
+  digest. Executable files still hash differently on Windows, where the
+  filesystem does not store an executable bit.
+- The catalog cache is keyed by catalog name and source. Two projects that
+  registered different repositories under the same catalog name used to share
+  one clone, so the second project installed the first project's skills while
+  its lock named its own repository. A name-only cache clone from an earlier
+  release is still reused when its origin matches the registered source.
+- A project lock now works in a clone at a different path. Recorded locations
+  and artifact destinations are read relative to the current Git root, so
+  `bootstrap`, `install --project`, `update`, `remove` and `doctor` no longer
+  fail with `destination escapes the project root`. Relative paths are read
+  as relative to the checkout, locks still write absolute paths for older
+  releases, and crafted destinations that escape the root or traverse a
+  symlink are refused. `repertoire doctor --reset --yes` rebuilds a project
+  lock whose paths cannot be rebased.
+
+### Security
+
+- `repertoire doctor --fix` now verifies the catalog commit and skill digest
+  signatures before repairing a trusted skill, the same way `install` does.
+  A skill whose digest signature is invalid is refused and its files, lock
+  and manifest stay unchanged. Repairs resolve at the commit recorded in the
+  lock, so healing a damaged copy after the catalog moved restores the locked
+  content and leaves the recorded commit alone. The repaired lock entry
+  updates the commit, version, digest and fingerprints together.
+- Catalog registrations whose `source` or `ref` starts with a dash are rejected
+  when the manifest is loaded, and `git clone` now passes `--` before the
+  source, so a manifest cannot pass options to Git. The error names the catalog
+  and Git is not started.
 
 ## [1.13.0] - 2026-12-03
 

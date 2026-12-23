@@ -99,14 +99,23 @@ repertoire bootstrap
 declared scope and targets. It:
 
 - installs anything that is missing and repairs managed copies that are broken;
+- installs each project-scope skill at the catalog commit recorded in
+  `repertoire.lock.json`, so a fresh checkout gets the version the team locked
+  even after the catalog branch has moved;
 - skips skills that are already intact, so repeated runs are cheap;
 - never removes a skill you deleted from the file (run `repertoire remove` for
   that);
-- never fetches from the network; it uses local catalogs and whatever catalog
-  state is already cached.
+- does not refresh catalogs to newer commits; it uses local catalogs and
+  existing cache entries, cloning or fetching only when it needs a catalog or
+  locked commit that is not available locally.
 
 Put it in your onboarding docs and in CI. It exits non-zero on the first error,
 and work completed before that error stays installed.
+
+An entry with no lock record yet, such as a new declaration, resolves the
+manifest's catalog ref and records that commit. Changing a catalog's `source`
+or `ref` in `repertoire.yaml` also takes effect on the next `bootstrap`: the
+old pin described the previous registration and is replaced.
 
 ??? note "Running bootstrap in a repository with no skills declared"
     If `repertoire.yaml` has no `skills` section, `bootstrap` writes a starter
@@ -121,11 +130,14 @@ repertoire sync
 ```
 
 `sync` does the same work as `bootstrap` but refreshes the tracking catalogs
-first, so it picks up skills that were updated upstream. Use `bootstrap` when
-you want a deterministic install from current state (onboarding, CI) and `sync`
-when you want the newest versions (a weekly job, or whenever a catalog
-maintainer announces a change). Skills pinned to a tag or commit stay pinned in
-both cases.
+first, so it picks up skills that were updated upstream and moves each
+project-scope lock entry to the current commit of its catalog ref. `sync`,
+`update`, and `add` are the commands that move a locked commit; `bootstrap`
+and `install` reproduce what the lock already records. Use `bootstrap` when
+you want a deterministic install from the committed lock (onboarding, CI) and
+`sync` when you intend to accept newer commits (a weekly job, or whenever a
+catalog maintainer announces a change). Skills whose catalog ref is a tag or
+commit stay pinned to that ref in both cases.
 
 ## Install one skill across agents
 
@@ -182,6 +194,13 @@ repertoire --project add graphify --target codex --with-hooks
     global lock, so the repository does not gain a `repertoire.lock.json` just
     for a pointer. `hooks: true` additionally manages the skill's optional
     hooks in the repository.
+
+    That per-machine global lock is also the only place a global skill's
+    commit is pinned. The committed project lock cannot pin a `scope: global`
+    skill on another machine: a fresh machine resolves the catalog's current
+    ref on its first bootstrap and records that commit in its own global lock.
+    Keep a skill in project scope when every contributor and CI job must
+    install the same commit.
 
 ??? note "Why bootstrap and sync reject --global and --project"
     Scope belongs to each declaration in the `skills` section, so a

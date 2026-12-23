@@ -18,7 +18,7 @@ is worth knowing exactly where it stops.
 | Records where it came from | no | the repository URL | catalog, commit, digest |
 | Notices a copy that drifted | no | only if someone diffs | digest per target |
 | Refuses to overwrite your edit | n/a | n/a | yes, without `--force` |
-| Reproduces on a new machine or in CI | no | clone, then copy again | `repertoire bootstrap` |
+| Reproduces on a new machine or in CI | no | clone, then copy again | `repertoire bootstrap` at the locked commit |
 | Works with a private source | yes | yes | yes, over your Git credentials |
 | Verifies a signature over a skill | no | no | opt-in per catalog |
 | Sends telemetry | no | no | no |
@@ -57,7 +57,11 @@ machine runs the versions we approved":
   on another.
 - An update that refuses an edited copy and exits non-zero, so CI fails instead
   of shipping it.
-- A committed manifest, so a new laptop runs `bootstrap` and gets the same set.
+- A committed manifest and lock. A new laptop or CI job runs
+  `repertoire bootstrap`, which installs each project-scope skill at the catalog
+  commit the lock records, even after the catalog branch moved. `sync` and
+  `update` are the commands that accept newer commits; the full rules are in
+  [Set up a project or team](automation.md) and [The skill lockfile](concepts/lockfile.md).
 
 [The skill lockfile](concepts/lockfile.md) has the file format and the exact
 hash, if you want to check the mechanism before trusting it.
@@ -67,14 +71,14 @@ hash, if you want to check the mechanism before trusting it.
 Five minutes, against a repository you already have:
 
 ```bash
-# 1. Read the existing repository as a catalog, without converting it
-repertoire add /path/to/agent-skills --target all
+# 1. Read the existing repository as a project catalog, without converting it
+repertoire --project add /path/to/agent-skills --target all
 
 # 2. What Repertoire now manages, and where each copy came from
-repertoire show <skill>
+repertoire --project show <skill>
 
-# 3. Commit the manifest so the team and CI can reproduce it
-git add repertoire.yaml
+# 3. Commit the manifest and lock so the team and CI get the locked commits
+git add repertoire.yaml repertoire.lock.json
 repertoire bootstrap
 ```
 

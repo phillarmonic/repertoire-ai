@@ -47,12 +47,12 @@ type rawFrontmatter struct {
 // ParseSkillFrontmatter reads the YAML document between the opening ---
 // fences of a SKILL.md. It does not validate name or description.
 func ParseSkillFrontmatter(content []byte) (SkillFrontmatter, error) {
-	parts := strings.SplitN(string(content), "---", 3)
-	if len(parts) != 3 || strings.TrimSpace(parts[0]) != "" {
-		return SkillFrontmatter{}, errors.New("invalid YAML frontmatter")
+	header, _, err := SplitSkillFrontmatter(content)
+	if err != nil {
+		return SkillFrontmatter{}, err
 	}
 	var raw rawFrontmatter
-	if err := yaml.Unmarshal([]byte(parts[1]), &raw); err != nil {
+	if err := yaml.Unmarshal(header, &raw); err != nil {
 		return SkillFrontmatter{}, fmt.Errorf("decode YAML frontmatter: %w", err)
 	}
 	return SkillFrontmatter{
@@ -62,6 +62,42 @@ func ParseSkillFrontmatter(content []byte) (SkillFrontmatter, error) {
 		DisableModelInvocation: truthy(raw.DisableModelInvocation),
 		ArgumentHint:           hintText(raw.ArgumentHint),
 	}, nil
+}
+
+// SplitSkillFrontmatter returns the YAML header and the body of a SKILL.md.
+// The opening and closing delimiters are lines containing only three dashes,
+// optionally surrounded by whitespace; three dashes inside a frontmatter value
+// or the body are not delimiters. A carriage return before the line ending is
+// accepted, so CRLF files split the same way as LF files. Only blank lines may
+// precede the opening delimiter.
+func SplitSkillFrontmatter(content []byte) (header, body []byte, err error) {
+	text := string(content)
+	headerStart := -1
+	for offset := 0; offset <= len(text); {
+		lineEnd := strings.IndexByte(text[offset:], '\n')
+		next := len(text)
+		if lineEnd >= 0 {
+			next = offset + lineEnd + 1
+		}
+		line := strings.TrimRight(text[offset:next], "\r\n")
+		if strings.TrimSpace(line) == "---" {
+			if headerStart < 0 {
+				if strings.TrimSpace(text[:offset]) != "" {
+					return nil, nil, errors.New("invalid YAML frontmatter")
+				}
+				headerStart = next
+			} else {
+				return []byte(text[headerStart:offset]), []byte(text[next:]), nil
+			}
+		} else if headerStart < 0 && strings.TrimSpace(line) != "" {
+			return nil, nil, errors.New("invalid YAML frontmatter")
+		}
+		if next >= len(text) {
+			break
+		}
+		offset = next
+	}
+	return nil, nil, errors.New("invalid YAML frontmatter")
 }
 
 // metadataVersion reads metadata.version as text. The Agent Skills

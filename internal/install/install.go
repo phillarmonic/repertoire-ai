@@ -51,15 +51,15 @@ func SkillWithDigests(
 			digest string
 		}{target: target.Name, digest: digest}
 		previousDigest := lockedTargetDigest(previous, target.Name)
-		if previousDigest == digest {
-			if installedDigest, err := Digest(destination); err == nil && installedDigest == digest {
+		if installedDigest, err := Digest(destination); err == nil && installedDigest == digest {
+			if matches, matchErr := digestMatchesLocked(destination, installedDigest, previousDigest); matchErr == nil && matches {
 				locations = append(locations, destination)
 				targetDigests[target.Name] = digest
 				continue
 			}
 		}
 		if err := installOne(source, destination, previousDigest, force); err != nil {
-			return nil, nil, fmt.Errorf("install %q to %s: %w", resolved.Name, target.Name, err)
+			return locations, targetDigests, fmt.Errorf("install %q to %s: %w", resolved.Name, target.Name, err)
 		}
 		locations = append(locations, destination)
 		targetDigests[target.Name] = digest
@@ -69,8 +69,8 @@ func SkillWithDigests(
 
 func installOne(source, destination, previousDigest string, force bool) error {
 	if _, err := os.Lstat(destination); err == nil {
-		existingDigest, digestErr := Digest(destination)
-		managedAndUnchanged := digestErr == nil && previousDigest != "" && previousDigest == existingDigest
+		matches, matchErr := installedDigestMatches(destination, previousDigest)
+		managedAndUnchanged := matchErr == nil && matches
 		if !managedAndUnchanged && !force {
 			return errors.New("target is unmanaged or locally modified; use --force to replace it")
 		}
@@ -121,8 +121,8 @@ func Remove(name string, targets []Target, previous state.LockSkill, force bool)
 		} else if err != nil {
 			return err
 		}
-		digest, err := Digest(destination)
-		if (err != nil || digest != lockedTargetDigest(&previous, target.Name)) && !force {
+		matches, err := installedDigestMatches(destination, lockedTargetDigest(&previous, target.Name))
+		if (err != nil || !matches) && !force {
 			return fmt.Errorf("remove %q from %s: target is locally modified; use --force", name, target.Name)
 		}
 		root, err := os.OpenRoot(target.Root)

@@ -81,6 +81,11 @@ func resolveWith(
 	}
 	var matches []ResolvedSkill
 	var materializeErrs []error
+	closeMatches := func() {
+		for index := range matches {
+			matches[index].Catalog.Close()
+		}
+	}
 	for _, source := range sources {
 		if catalogName != "" && source.Name != catalogName {
 			continue
@@ -93,6 +98,7 @@ func resolveWith(
 			materializeErrs = append(materializeErrs, annotateCommitTrust(name, err))
 			continue
 		}
+		matchedInSource := false
 		for _, candidate := range skillCandidates(name, namespace, skillName, source) {
 			entry, exists := materialized.Manifest.Catalog.Skills[candidate]
 			if !exists {
@@ -100,10 +106,14 @@ func resolveWith(
 			}
 			root := filepath.Join(materialized.Root, filepath.FromSlash(entry.Path))
 			if err := ValidateSkill(root, candidate); err != nil {
+				closeMatches()
+				materialized.Close()
 				return ResolvedSkill{}, fmt.Errorf("catalog %q: %w", source.Name, err)
 			}
 			digest, err := Digest(root)
 			if err != nil {
+				closeMatches()
+				materialized.Close()
 				return ResolvedSkill{}, err
 			}
 			resolved := ResolvedSkill{
@@ -116,10 +126,14 @@ func resolveWith(
 			for target, path := range entry.Variants {
 				variantRoot := filepath.Join(materialized.Root, filepath.FromSlash(path))
 				if err := validateSkill(variantRoot, candidate, false); err != nil {
+					closeMatches()
+					materialized.Close()
 					return ResolvedSkill{}, fmt.Errorf("catalog %q variant %q: %w", source.Name, target, err)
 				}
 				variantDigest, err := Digest(variantRoot)
 				if err != nil {
+					closeMatches()
+					materialized.Close()
 					return ResolvedSkill{}, err
 				}
 				resolved.Variants[target] = ResolvedVariant{Root: variantRoot, Digest: variantDigest}
@@ -151,15 +165,23 @@ func resolveWith(
 				return nil
 			}
 			if err := resolveArtifacts("instruction", entry.Instructions, resolved.Instructions); err != nil {
+				closeMatches()
+				materialized.Close()
 				return ResolvedSkill{}, err
 			}
 			if err := resolveArtifacts("artifact", entry.Artifacts, resolved.Artifacts); err != nil {
+				closeMatches()
+				materialized.Close()
 				return ResolvedSkill{}, err
 			}
 			if preferMainline && source.Name == catalog.BuiltinName {
 				return resolved, nil
 			}
 			matches = append(matches, resolved)
+			matchedInSource = true
+		}
+		if !matchedInSource {
+			materialized.Close()
 		}
 	}
 	if len(matches) == 0 {
@@ -169,6 +191,7 @@ func resolveWith(
 		return ResolvedSkill{}, fmt.Errorf("skill %q was not found", name)
 	}
 	if len(matches) > 1 {
+		defer closeMatches()
 		sort.Slice(matches, func(i, j int) bool {
 			return matches[i].Catalog.Name < matches[j].Catalog.Name
 		})

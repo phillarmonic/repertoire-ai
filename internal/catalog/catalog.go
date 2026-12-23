@@ -27,6 +27,11 @@ var commitPattern = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 
 type Source struct {
 	Name string
+	// PinnedCommit asks Materialize to check out this exact commit instead of
+	// resolving Registration.Ref. It is kept apart from Registration.Ref so a
+	// lock pin never rewrites the manifest. Local catalogs and overrides cannot
+	// be checked out and resolve their current content instead.
+	PinnedCommit string
 	// TrustRoot is the manifest directory that declared Registration.Trust.
 	// Relative trust key paths resolve from here.
 	TrustRoot    string
@@ -35,15 +40,32 @@ type Source struct {
 }
 
 type Materialized struct {
-	Root   string
-	Commit string
+	// cleanup releases a temporary inspection checkout created by
+	// InspectCached for a pinned commit.
+	cleanup func()
+	Root    string
+	Commit  string
 	// CommitFingerprint is the declared key that signed Commit. It is empty
 	// when the catalog registration has no trust block.
 	CommitFingerprint string
+	Manifest          state.Manifest
 	Source
-	Manifest state.Manifest
 	Tracking bool
 	Loose    bool
+	// Pinned reports that the checkout is at the commit requested by
+	// Source.PinnedCommit. It is false for local catalogs and overrides,
+	// which resolve their current content.
+	Pinned bool
+}
+
+// Close releases any temporary checkout held by this materialization. It is a
+// no-op for ordinary materializations and for a value already closed.
+func (m *Materialized) Close() {
+	if m == nil || m.cleanup == nil {
+		return
+	}
+	m.cleanup()
+	m.cleanup = nil
 }
 
 type Manager struct {
@@ -178,11 +200,45 @@ func (m *Manager) HasCachedClone(source Source) bool {
 	if source.Name == "" {
 		return false
 	}
-	_, err := os.Stat(filepath.Join(m.CacheRoot, source.Name, ".git"))
-	return err == nil
+	_, cached, err := m.lookupCachedClone(source)
+	return err == nil && cached
+}
+
+// validateCatalogSource refuses manifest values git could read as options.
+// Manifest validation rejects them too; this guards direct callers before any
+// git command runs.
+func validateCatalogSource(source Source) error {
+	if strings.HasPrefix(strings.TrimSpace(source.Registration.Source), "-") {
+		return fmt.Errorf("catalog registration %q source must not start with a dash", source.Name)
+	}
+	if strings.HasPrefix(strings.TrimSpace(source.Registration.Ref), "-") {
+		return fmt.Errorf("catalog registration %q ref must not start with a dash", source.Name)
+	}
+	if strings.HasPrefix(strings.TrimSpace(source.PinnedCommit), "-") {
+		return fmt.Errorf("catalog registration %q pinned commit must not start with a dash", source.Name)
+	}
+	return nil
+}
+
+func pinUnavailableError(name, commit string) error {
+	return fmt.Errorf("catalog %q pinned commit %s is not available; run \"repertoire sync\" to update the lock", name, commit)
+}
+
+func hasCommit(root, commit string) bool {
+	return runGit(root, "cat-file", "-e", commit+"^{commit}") == nil
 }
 
 func (m *Manager) Materialize(source Source, refresh bool) (Materialized, error) {
+	if err := validateCatalogSource(source); err != nil {
+		return Materialized{}, err
+	}
+	if source.PinnedCommit != "" {
+		pinned := strings.ToLower(strings.TrimSpace(source.PinnedCommit))
+		if !commitPattern.MatchString(pinned) {
+			return Materialized{}, pinUnavailableError(source.Name, source.PinnedCommit)
+		}
+		source.PinnedCommit = pinned
+	}
 	source.Registration.Source = NormalizeSource(source.Registration.Source)
 	if overridden, err := m.applyOverride(&source); err != nil {
 		return Materialized{}, err
@@ -198,22 +254,54 @@ func (m *Manager) Materialize(source Source, refresh bool) (Materialized, error)
 		return m.materializeFromRoot(source, absolute, false)
 	}
 
-	root := filepath.Join(m.CacheRoot, source.Name)
-	if _, err := os.Stat(filepath.Join(root, ".git")); errors.Is(err, os.ErrNotExist) {
+	root, cached, err := m.lookupCachedClone(source)
+	if err != nil {
+		return Materialized{}, fmt.Errorf("inspect catalog cache: %w", err)
+	}
+	if !cached {
 		// #nosec G301 -- cache root keeps the shared 0755 directory convention
 		if mkdirErr := os.MkdirAll(m.CacheRoot, 0o755); mkdirErr != nil {
 			return Materialized{}, fmt.Errorf("create catalog cache: %w", mkdirErr)
 		}
-		if runErr := runGit("", "clone", "--quiet", source.Registration.Source, root); runErr != nil {
+		if runErr := runGit("", "clone", "--quiet", "--", source.Registration.Source, root); runErr != nil {
 			return Materialized{}, fmt.Errorf("clone catalog %q from %s: %w", source.Name, RedactSource(source.Registration.Source), runErr)
 		}
-	} else if err != nil {
-		return Materialized{}, fmt.Errorf("inspect catalog cache: %w", err)
 	}
+	fetched := false
 	if refresh {
-		if err := runGit(root, "fetch", "--quiet", "--all", "--tags", "--prune"); err != nil {
-			return Materialized{}, fmt.Errorf("refresh catalog %q: %w", source.Name, err)
+		if fetchErr := runGit(root, "fetch", "--quiet", "--all", "--tags", "--prune"); fetchErr != nil {
+			return Materialized{}, fmt.Errorf("refresh catalog %q: %w", source.Name, fetchErr)
 		}
+		fetched = true
+	}
+
+	if source.PinnedCommit != "" {
+		commit := source.PinnedCommit
+		if !hasCommit(root, commit) {
+			if !fetched {
+				fetchErr := runGit(root, "fetch", "--quiet", "--all", "--tags", "--prune")
+				if !hasCommit(root, commit) {
+					if fetchErr != nil {
+						return Materialized{}, fmt.Errorf(
+							"catalog %q pinned commit %s is not available: fetch failed: %w; run \"repertoire sync\" to update the lock",
+							source.Name, commit, fetchErr,
+						)
+					}
+					return Materialized{}, pinUnavailableError(source.Name, commit)
+				}
+			} else {
+				return Materialized{}, pinUnavailableError(source.Name, commit)
+			}
+		}
+		if runErr := runGit(root, "checkout", "--quiet", "--detach", commit); runErr != nil {
+			return Materialized{}, fmt.Errorf("checkout catalog %q pinned commit %s: %w", source.Name, commit, runErr)
+		}
+		materialized, materializeErr := m.materializeAt(source, root, commit, false)
+		if materializeErr != nil {
+			return Materialized{}, materializeErr
+		}
+		materialized.Pinned = true
+		return materialized, nil
 	}
 
 	ref, tracking, err := resolveRef(root, source.Registration.Ref)
@@ -233,6 +321,13 @@ func (m *Manager) Materialize(source Source, refresh bool) (Materialized, error)
 // InspectCached reads a local catalog or an existing remote catalog cache
 // without cloning, fetching, or changing the cached checkout.
 func (m *Manager) InspectCached(source Source) (Materialized, error) {
+	if source.PinnedCommit != "" {
+		pinned := strings.ToLower(strings.TrimSpace(source.PinnedCommit))
+		if !commitPattern.MatchString(pinned) {
+			return Materialized{}, pinUnavailableError(source.Name, source.PinnedCommit)
+		}
+		source.PinnedCommit = pinned
+	}
 	source.Registration.Source = NormalizeSource(source.Registration.Source)
 	// An override redirects the source to the local checkout; the local branch
 	// below reads it directly regardless of cache state.
@@ -247,12 +342,18 @@ func (m *Manager) InspectCached(source Source) (Materialized, error) {
 		return m.materializeFromRoot(source, root, false)
 	}
 
-	root := filepath.Join(m.CacheRoot, source.Name)
-	if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return Materialized{}, fmt.Errorf("catalog %q is not cached", source.Name)
-		}
+	root, cached, err := m.lookupCachedClone(source)
+	if err != nil {
 		return Materialized{}, fmt.Errorf("inspect catalog cache: %w", err)
+	}
+	if !cached {
+		return Materialized{}, fmt.Errorf("catalog %q is not cached", source.Name)
+	}
+	if source.PinnedCommit != "" {
+		if !hasCommit(root, source.PinnedCommit) {
+			return Materialized{}, pinUnavailableError(source.Name, source.PinnedCommit)
+		}
+		return inspectPinnedAt(source, root, source.PinnedCommit)
 	}
 	commit, _ := gitOutput(root, "rev-parse", "HEAD")
 	return m.materializeAt(source, root, commit, true)
@@ -315,9 +416,14 @@ func resolveRef(root, requested string) (string, bool, error) {
 		ref, err := gitOutput(root, "symbolic-ref", "refs/remotes/origin/HEAD")
 		return ref, true, err
 	}
+	if strings.HasPrefix(strings.TrimSpace(requested), "-") {
+		return "", false, fmt.Errorf("ref %q must not start with a dash", requested)
+	}
 	if commitPattern.MatchString(requested) {
 		return requested, false, nil
 	}
+	// requested cannot start with a dash here, and each probe carries a refs/
+	// prefix, so neither can be read as a git option.
 	if err := runGit(root, "show-ref", "--verify", "--quiet", "refs/remotes/origin/"+requested); err == nil {
 		return "refs/remotes/origin/" + requested, true, nil
 	}

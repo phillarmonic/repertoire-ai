@@ -65,6 +65,95 @@ func TestParseSkillFrontmatterReadsTheInvocationFields(t *testing.T) {
 	}
 }
 
+// The frontmatter ends at a delimiter line, not at the first three dashes in
+// the file. A description may contain a run of dashes, and a CRLF file uses the
+// same delimiter lines as an LF one.
+func TestSplitSkillFrontmatterUsesDelimiterLines(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		content    string
+		wantHeader string
+		wantBody   string
+	}{
+		{
+			name:       "three dashes inside a description value",
+			content:    "---\nname: demo\ndescription: Use --- dashes\n---\n\nBody\n",
+			wantHeader: "name: demo\ndescription: Use --- dashes\n",
+			wantBody:   "\nBody\n",
+		},
+		{
+			name:       "CRLF line endings",
+			content:    "---\r\nname: demo\r\ndescription: Use --- dashes\r\n---\r\n\r\nBody\r\n",
+			wantHeader: "name: demo\r\ndescription: Use --- dashes\r\n",
+			wantBody:   "\r\nBody\r\n",
+		},
+		{
+			name:       "delimiter line in the body stays in the body",
+			content:    "---\nname: demo\n---\nBody\n---\nMore\n",
+			wantHeader: "name: demo\n",
+			wantBody:   "Body\n---\nMore\n",
+		},
+		{
+			name:       "blank lines before the opening delimiter",
+			content:    "\n---\nname: demo\n---\nBody\n",
+			wantHeader: "name: demo\n",
+			wantBody:   "Body\n",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			header, body, err := SplitSkillFrontmatter([]byte(test.content))
+			if err != nil {
+				t.Fatalf("split: %v", err)
+			}
+			if string(header) != test.wantHeader {
+				t.Errorf("header = %q, want %q", header, test.wantHeader)
+			}
+			if string(body) != test.wantBody {
+				t.Errorf("body = %q, want %q", body, test.wantBody)
+			}
+		})
+	}
+}
+
+func TestSplitSkillFrontmatterRejectsMalformedInput(t *testing.T) {
+	t.Parallel()
+	for name, content := range map[string]string{
+		"missing closing delimiter": "---\nname: demo\n",
+		"text before delimiter":     "name: demo\n---\n",
+		"no delimiter":              "name: demo\n",
+		"empty":                     "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, _, err := SplitSkillFrontmatter([]byte(content)); err == nil {
+				t.Fatalf("expected invalid frontmatter error for %q", content)
+			}
+		})
+	}
+}
+
+func TestParseSkillFrontmatterKeepsDashesInDescription(t *testing.T) {
+	t.Parallel()
+	for name, content := range map[string]string{
+		"LF":   "---\nname: demo\ndescription: Use --- dashes in a line\n---\n\nBody\n",
+		"CRLF": "---\r\nname: demo\r\ndescription: Use --- dashes in a line\r\n---\r\n\r\nBody\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			header, err := ParseSkillFrontmatter([]byte(content))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			if want := "Use --- dashes in a line"; header.Description != want {
+				t.Errorf("description = %q, want %q", header.Description, want)
+			}
+		})
+	}
+}
+
 // metadata is a map that other tools and the convention itself fill with
 // arbitrary keys. The parser has always accepted it; these cases pin the
 // version it reads out of it, and that a malformed block still parses.

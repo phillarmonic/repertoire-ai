@@ -79,4 +79,20 @@ YAML
 echo "compat: loading a manifest with requires and an unknown key"
 (cd "$project" && "$previous" --project list >/dev/null)
 
-printf 'compat: %s installs repertoire and loads unknown manifest keys\n' "$tag"
+echo "compat: building the working tree"
+(cd "$repo_root" && go build -tags sqlite_fts5 -o "$tmp/bin/repertoire-current" ./cmd/repertoire)
+current="$tmp/bin/repertoire-current"
+
+lock_project="$tmp/lock-project"
+mkdir -p "$lock_project"
+git -C "$lock_project" init --quiet
+echo "compat: writing a project lock with the working tree"
+(cd "$lock_project" && "$current" --project catalog add "$catalog" --name company >/dev/null)
+(cd "$lock_project" && "$current" --project add drun --catalog company --target agents >/dev/null)
+
+echo "compat: reading the working-tree lock with $tag"
+(cd "$lock_project" && "$previous" --project list >/dev/null)
+(cd "$lock_project" && "$previous" --project show drun >/dev/null)
+(cd "$lock_project" && "$previous" doctor >/dev/null)
+
+printf 'compat: %s installs repertoire, loads unknown manifest keys and reads a working-tree lock\n' "$tag"

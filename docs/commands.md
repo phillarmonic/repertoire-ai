@@ -26,8 +26,10 @@ the [glossary](glossary.md).
 
 `--dry-run`
 :   Print the writes and refusals a mutating command would perform, and leave
-    the filesystem, lock, and manifest unchanged. `list`, `show`, `doctor`,
-    `stub`, and `completion` ignore the flag and print a note on stderr.
+    the filesystem, lock, and manifest unchanged. A locked install resolves
+    the commit the lock pins and reports that commit in its plan. `list`,
+    `show`, `doctor`, `stub`, and `completion` ignore the flag and print a
+    note on stderr.
 
 `--override name=path`
 :   Resolve a catalog from a local checkout instead of its registered remote.
@@ -46,7 +48,10 @@ the [glossary](glossary.md).
 ## `add`: install a skill and remember it
 
 `add` records the skill as a requirement in the selected scope and installs it
-right away. Later, `install` and `update` know to keep it.
+right away. It resolves the catalog ref's current commit and records it, so
+`add` is one of the commands that move a locked commit; `bootstrap` and
+`install` reproduce the lock instead. Later, `install` and `update` know to
+keep it.
 
 ```bash
 repertoire add code-reviewer
@@ -130,14 +135,31 @@ A named skill that is not declared is installed as tracked ad-hoc state; the
 manifest is not changed. `--target all` applies to every skill the command
 touches and replaces the stored target set.
 
+When a reinstall selects fewer targets than the lock records, Repertoire
+removes the managed copy and command file of each dropped target after
+checking its digest. A dropped copy you edited is refused unless you pass
+`--force`, and the refusal leaves the project unchanged. A directory still
+used by a kept target (for example `claude` and `windows`, which share
+`.claude/skills`) is never removed. `--dry-run` lists each dropped removal.
+
 Name several skills with a comma-separated list or several arguments:
 `install zensical,graphify` and `install zensical graphify` are the same.
+
+For a skill already recorded in the lock, `install` checks out the locked
+catalog commit and refuses when the resolved content digest no longer matches
+the lock. It does not upgrade to the catalog ref's current tip; `sync`,
+`update`, and `add` are the commands that move a locked commit. An entry with
+no lock record resolves the manifest's current catalog ref and records it.
+Changing a catalog's `source` or `ref` in the manifest also replaces the old
+pin on the next install.
 
 ## `update`: pull newer versions
 
 `update` refreshes the tracking catalogs and reinstalls one or every installed
 skill. Missing managed copies are repaired along the way. Skills pinned to a
-tag or commit stay pinned.
+tag or commit stay pinned. Along with `sync` and `add`, `update` is one of the
+commands that move a locked commit to the current commit of the catalog ref;
+`bootstrap` and `install` reproduce the lock instead.
 
 ```bash
 repertoire update
@@ -162,6 +184,8 @@ catalog names are refreshed, and a name that is neither is an error.
 `update` refuses to replace a locally modified copy. Review your changes, then
 either move them into your own catalog or rerun with `--force`. `--with-hooks`
 and `--no-hooks` add or remove a skill's optional hooks during the update.
+Passing `--target` with fewer targets than before drops the unselected targets
+and removes their unedited copies, the same way `install` does.
 
 ??? note "Network behavior"
     When nothing is installed and the manifest declares no skills, `update`
@@ -262,10 +286,21 @@ when the directory basename is not a valid catalog name.
 
 From a Git worktree, `bootstrap` installs every skill in the `skills` section
 of the project `repertoire.yaml` into its declared scope and targets, without
-fetching. It also installs the `requirements` section, which is what
-`repertoire --project add` writes, so a project set up with `add` reproduces on
-a fresh clone through the same command. `sync` does the same after refreshing
-the tracking catalogs.
+refreshing catalogs to newer commits. It also installs the `requirements`
+section, which is what `repertoire --project add` writes, so a project set up
+with `add` reproduces on a fresh clone through the same command. Each existing
+project-scope entry is installed at the catalog commit recorded in
+`repertoire.lock.json`; a new entry resolves the manifest's catalog ref and
+records that commit. `sync` does the same after refreshing the tracking
+catalogs and records their current commits in the lock.
+
+Only `sync`, `update`, and `add` move a locked commit to a newer one.
+`bootstrap` and `install` reproduce the lock, and a changed catalog `source`
+or `ref` in the manifest takes effect by replacing the old pin. Because
+`scope: global` skills are recorded in the per-machine global lock rather
+than the committed project lock, the project lock cannot pin them on another
+machine; a fresh machine resolves the current ref for them on its first
+bootstrap.
 
 ```bash
 repertoire bootstrap
@@ -298,6 +333,12 @@ format, is in [Set up a project or team](automation.md).
     source or ref requires `--force`, so one project cannot silently change an
     installation shared by others.
 
+    The global lock pins that skill only on this machine. A teammate's fresh
+    machine has no entry for it in the committed project lock, so its first
+    `bootstrap` resolves the catalog's current ref and records it in that
+    machine's global lock. Use project scope when the project lock must pin
+    the commit for every machine.
+
 ## `init`: start a project manifest
 
 ```bash
@@ -329,8 +370,11 @@ It checks for managed files that are missing or locally modified, files
 managed by two skills with conflicting content, managed Markdown sections that
 no lock entry claims, duplicated sections, declarations whose lock state has
 drifted, global-lock entries for projects that no longer exist, and broken
-global skill installs. It exits non-zero when anything is found, so it can
-gate CI. Outside a Git worktree only the global checks run.
+global skill installs. It also reports a leftover skill copy that matches the
+locked digest at a target the lock no longer lists, as older releases could
+leave behind when a reinstall dropped a target. That check is report-only:
+`--fix` never deletes the leftover directory. It exits non-zero when anything
+is found, so it can gate CI. Outside a Git worktree only the global checks run.
 
 Escalate as needed:
 
@@ -343,19 +387,40 @@ repertoire doctor --format json
 
 - `--fix` reinstalls managed content from the catalog cache, collapses or
   removes orphaned and duplicated sections, reconciles drift the same way
-  `bootstrap` does, and prunes stale lock entries.
-- `--reset` removes every managed artifact for the current project and
-  reinstalls from `repertoire.yaml`. It asks for confirmation unless `--yes`
-  is given.
-- `--reset --global` removes every globally managed skill, wipes the global
-  configuration directory (`repertoire.yaml` and `repertoire.lock.json`), and
-  clears the catalog cache. Nothing is reinstalled afterwards, even with
-  `--fix`. Use it when a stale global install points at catalogs that no
-  longer exist.
+  `bootstrap` does, and prunes stale lock entries. A repair resolves the
+  skill at the commit recorded in the lock and verifies the catalog commit
+  and digest signatures before writing, the same way `install` does, so it
+  restores the locked content rather than moving to a newer tip. A skill
+  whose signatures fail is refused and its files and lock entry are left
+  unchanged. The repaired entry records the commit, version, digest and
+  fingerprints together.
+- `--reset` removes every managed artifact for the current project — skill
+  copies, command files, managed sections, and the global pointers recorded
+  for the project — and reinstalls from `repertoire.yaml`. It asks for
+  confirmation unless `--yes` is given.
+- `--reset --global` removes every globally managed skill and its command
+  files, removes the managed pointers recorded in every project directory the
+  global lock names, wipes the global configuration directory (`repertoire.yaml`
+  and `repertoire.lock.json`), and clears the catalog cache. The confirmation
+  prompt lists the project directories it will change. A recorded project
+  directory that no longer exists or cannot be written is reported with its
+  path and skipped. Nothing is reinstalled afterwards, even with `--fix`. Use
+  it when a stale global install points at catalogs that no longer exist.
+
+Both resets keep the text you wrote outside managed markers in files such as
+`AGENTS.md`, and remove every file recorded in the lock so a fresh install
+works without `--force`.
 
 `doctor` always inspects both scopes, so it rejects `--global` and
 `--project` except in the `--reset --global` form above. Output is a table,
 TSV when redirected, or JSON with `--format json`.
+
+!!! warning "`--fix` and `--reset` discard hand edits"
+    Unlike `update`, `doctor --fix` does not stop at a locally modified copy:
+    it replaces it with the catalog version, without needing `--force`.
+    `--reset` removes modified managed content too. Run plain
+    `repertoire doctor` first, which changes nothing, and move any edits you
+    want to keep into your own catalog.
 
 ??? note "conflicting-destination"
     This report means two skills copy-manage the same file with different
@@ -363,6 +428,14 @@ TSV when redirected, or JSON with `--format json`.
     the catalogs resolve compatibly (for example after the skills switch to
     `markdown-section` mode); until then it reports the conflict rather than
     flip-flopping between the two.
+
+??? note "leftover-target-copy"
+    A directory holds a copy of the skill whose content matches the locked
+    digest, but its target is not listed in the lock. Repertoire no longer
+    removes targets that way, so this usually comes from an older release or a
+    hand-edited lock. Reinstall with the target (`repertoire install <skill>
+    --target <target>`) to record it again, or delete the directory by hand if
+    no agent uses it. `doctor --fix` leaves it untouched.
 
 ??? note "After --reset --global"
     Skills are removed based on the global lock. If that lock was already
@@ -417,6 +490,13 @@ against the release `checksums.txt`, checks its reported version, and replaces
 the running executable after asking for confirmation. The previous executable
 is kept under `~/.repertoire/backups` (five newest), and a failed install or
 verification restores it automatically.
+
+Self-update compares the latest compatible release with the running version
+using semantic versioning and offers it only when the release is newer. When
+the running version is already the latest, or a prerelease ahead of it, the
+command reports that and exits without prompting. A dev build (`dev` or
+`dev-<sha>`) or any version that cannot be parsed is still offered the latest
+release.
 
 ## Shell completion
 

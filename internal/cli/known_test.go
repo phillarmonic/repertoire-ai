@@ -69,7 +69,16 @@ skills:
 	runGit(t, cached, "config", "user.name", "Test")
 	runGit(t, cached, "add", ".")
 	runGit(t, cached, "commit", "-qm", "seed")
-	runCommand(t, cacheParent, "git", "clone", "-q", cached, "cached")
+	manager, err := catalog.NewManager(cacheParent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, materializeErr := manager.Materialize(catalog.Source{
+		Name:         "cached",
+		Registration: state.CatalogRegistration{Source: "file://" + cached, Ref: "main"},
+	}, false); materializeErr != nil {
+		t.Fatal(materializeErr)
+	}
 
 	previous, err := os.Getwd()
 	if err != nil {
@@ -126,6 +135,11 @@ skills:
 	if len(builtin) == 0 {
 		t.Fatal("expected builtin source completion")
 	}
+	allSources, _ := completeCatalogSources(&global, &projectFlag)(nil, nil, "")
+	allJoined := strings.Join(allSources, "\n")
+	if !strings.Contains(allJoined, "[cached] cached") || strings.Contains(allJoined, "[cached] cached-") {
+		t.Fatalf("cached completion did not use the registered catalog name:\n%s", allJoined)
+	}
 }
 
 func TestAvailableSkillCompletionsPreferNamespacedWhenTyped(t *testing.T) {
@@ -163,15 +177,25 @@ func TestListCachedCatalogs(t *testing.T) {
 	runGit(t, remote, "config", "user.name", "Test")
 	runGit(t, remote, "add", ".")
 	runGit(t, remote, "commit", "-qm", "seed")
-	runCommand(t, cacheRoot, "git", "clone", "-q", remote, "demo")
 
 	manager, err := catalog.NewManager(cacheRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, materializeErr := manager.Materialize(catalog.Source{
+		Name:         "demo",
+		Registration: state.CatalogRegistration{Source: "file://" + remote, Ref: "main"},
+	}, false); materializeErr != nil {
+		t.Fatal(materializeErr)
+	}
+	runCommand(t, cacheRoot, "git", "clone", "-q", remote, "legacy")
+
 	cached, err := manager.ListCached()
-	if err != nil || len(cached) != 1 || cached[0].Name != "demo" {
+	if err != nil || len(cached) != 2 {
 		t.Fatalf("ListCached = %+v, %v", cached, err)
+	}
+	if cached[0].Name != "demo" || cached[1].Name != "legacy" {
+		t.Fatalf("ListCached names = %q, %q; want demo, legacy", cached[0].Name, cached[1].Name)
 	}
 	if cached[0].Registration.Source == "" {
 		t.Fatal("expected cached source URL")

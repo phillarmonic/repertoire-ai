@@ -78,8 +78,8 @@ stop before writing the lock.
 
 A trusted catalog skill also carries `REPERTOIRE.digest.asc` beside `SKILL.md`.
 That file is a detached ASCII signature over the skill's content digest: the
-exact hex text Repertoire hashes from paths, modes, symlink targets, and file
-bytes. The signature file itself is left out of the hash.
+exact hex text Repertoire hashes from paths, normalized modes, symlink targets,
+and file bytes. The signature file itself is left out of the hash.
 
 Verification imports only the public keys named in the catalog's trust block
 into a temporary keyring, after each file's fingerprint matches the
@@ -93,7 +93,59 @@ a regular file, the skill bytes change, the fingerprint does not match, or the
 signature was made by a key outside the trust block. The error names the
 catalog, the skill, and the commit, and says the digest signature failed.
 `add`, `install`, `update`, and `bootstrap` check it before they write the
-lock. A catalog with no trust block is not checked.
+lock. `doctor --fix` checks it too, and resolves the repair at the commit the
+lock records, so a damaged managed copy is restored to the locked content
+instead of jumping to a newer catalog tip. A failed check refuses the repair
+and leaves the files, lock and manifest unchanged. A catalog with no trust
+block is not checked.
+
+```mermaid
+sequenceDiagram
+    participant Cmd as install, update, sync, add or doctor --fix
+    participant Cache as Catalog cache
+    participant Keys as Temporary keyring
+    participant Lock as repertoire.lock.json
+    participant Disk as Target copies
+
+    Cmd->>Cache: materialize skill at locked commit when pinned, else current ref
+    Cache->>Keys: verify commit signature when trusted
+    alt commit signature fails
+        Keys-->>Cache: failure
+        Cache-->>Cmd: stop before any write
+    else passes or no trust block
+        Keys-->>Cache: commit fingerprint when trusted
+        Cache-->>Cmd: catalog checkout and manifest
+        Cmd->>Lock: compare resolved digest with locked digest when pinned
+        alt digest differs
+            Lock-->>Cmd: stop and name both digests
+        else matches or no pin
+            Cmd->>Keys: verify REPERTOIRE.digest.asc over the skill digest
+            alt digest signature fails
+                Keys-->>Cmd: stop before any write
+            else passes or no trust block
+                Keys-->>Cmd: digest fingerprint when trusted
+                Cmd->>Disk: stage beside destination and rename atomically
+                Cmd->>Lock: record commit, digest, target digests and fingerprints
+            end
+        end
+    end
+```
+
+Every command that installs or repairs a copy passes the same gate: a failed
+commit signature, a digest that does not match the pin or a failed digest
+signature stops the command before it writes the copy or the lock.
+
+Digest signatures are verified against the canonical digest only, never the
+legacy permission-sensitive calculation. A catalog signed by an older release
+from a checkout created under a umask other than 022 signed the legacy digest
+and must be signed again from a canonical checkout. Signatures made from a
+umask 022 checkout stay valid.
+
+On Windows the filesystem does not carry an executable bit, so every regular
+file normalizes to `0644`. A skill that ships an executable file therefore has
+a different digest on Windows than on Unix, and a lock or signature made on one
+platform will not match on the other. Repertoire does not read the executable
+bit from the Git index to compensate.
 
 When both checks pass, the lock records the fingerprint that signed the
 catalog commit (`commit_fingerprint`) and the fingerprint that signed the
@@ -108,8 +160,9 @@ Repertoire does not collect usage telemetry and does not phone home. Catalog
 access uses your system Git credentials (SSH agent, credential helper, or
 provider CLI). Tokens and passwords never belong in catalog URLs or manifests;
 Repertoire rejects credential-bearing URLs. `bootstrap` installs from local
-catalogs and whatever catalog state is already cached, so it does not fetch
-from the network.
+catalogs and the catalog cache without refreshing tracking catalogs, though Git
+may clone a missing catalog or fetch once for a pinned commit missing from the
+cache. `sync` and `update` refresh tracking catalogs.
 
 ## Installation safety
 
@@ -117,7 +170,7 @@ from the network.
 - Optional `stubs.yaml` entries must have valid names, descriptions, instructions, and contained paths resolving to
   regular files.
 - Catalog paths must stay inside the repository. Symlinks are allowed only when they resolve inside the skill directory.
-- Repertoire hashes paths, modes, symlink targets, and file content.
+- Repertoire hashes paths, normalized modes, symlink targets, and file content.
 - Installation is staged beside the destination and then renamed atomically.
 - An unmanaged or locally modified destination is preserved. Replacement requires an explicit `--force`.
 - Skill scripts are copied as data and are never executed during installation.

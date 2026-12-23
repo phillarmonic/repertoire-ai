@@ -143,6 +143,12 @@ func validateCatalogRegistration(name string, registration CatalogRegistration) 
 	if strings.TrimSpace(registration.Source) == "" {
 		return fmt.Errorf("catalog registration %q has an empty source", name)
 	}
+	if strings.HasPrefix(strings.TrimSpace(registration.Source), "-") {
+		return fmt.Errorf("catalog registration %q source must not start with a dash", name)
+	}
+	if strings.HasPrefix(strings.TrimSpace(registration.Ref), "-") {
+		return fmt.Errorf("catalog registration %q ref must not start with a dash", name)
+	}
 	parsed, err := url.Parse(registration.Source)
 	if err == nil && parsed.User != nil {
 		return fmt.Errorf("catalog registration %q must not contain embedded credentials", name)

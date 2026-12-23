@@ -87,14 +87,130 @@ func TestChecksumForAsset(t *testing.T) {
 	}
 }
 
-func TestVersionsEqualIgnoresBuildMetadata(t *testing.T) {
+func TestRunVersionComparison(t *testing.T) {
 	t.Parallel()
 
-	if !versionsEqual("v1.2.3 (abcdef0, 2026-07-26 UTC)", "v1.2.3") {
-		t.Fatal("expected release build metadata to be ignored")
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/repos/phillarmonic/repertoire-ai/releases" {
+			http.NotFound(writer, request)
+			return
+		}
+		_, _ = fmt.Fprintf(writer, `[{
+			"tag_name":"v1.2.3",
+			"assets":[
+				{"name":"repertoire-linux-amd64","browser_download_url":%q},
+				{"name":"checksums.txt","browser_download_url":%q}
+			]
+		}]`, server.URL+"/binary", server.URL+"/checksums")
+	}))
+	defer server.Close()
+
+	tests := []struct {
+		name        string
+		current     string
+		input       string
+		wantOffered bool
+		wantOutput  string
+	}{
+		{
+			name:        "older",
+			current:     "v1.2.2 (old build)",
+			wantOffered: true,
+			wantOutput:  "New version available: v1.2.3",
+		},
+		{
+			name:       "equal",
+			current:    "v1.2.3 (abcdef0, build date)",
+			input:      "yes\n",
+			wantOutput: "Already running the latest version: v1.2.3",
+		},
+		{
+			name:       "equal with build metadata",
+			current:    "v1.2.3+build.5 (abcdef0, build date)",
+			input:      "yes\n",
+			wantOutput: "Already running the latest version: v1.2.3",
+		},
+		{
+			name:       "newer",
+			current:    "v2.0.0 (new build)",
+			input:      "yes\n",
+			wantOutput: "ahead of the latest release: v1.2.3",
+		},
+		{
+			name:        "older prerelease",
+			current:     "v1.2.3-rc.1",
+			wantOffered: true,
+			wantOutput:  "New version available: v1.2.3",
+		},
+		{
+			name:       "newer prerelease",
+			current:    "v2.0.0-rc.1",
+			input:      "yes\n",
+			wantOutput: "ahead of the latest release: v1.2.3",
+		},
+		{
+			name:        "dev",
+			current:     "dev",
+			wantOffered: true,
+			wantOutput:  "New version available: v1.2.3",
+		},
+		{
+			name:        "dev with commit",
+			current:     "dev-abcdef0",
+			wantOffered: true,
+			wantOutput:  "New version available: v1.2.3",
+		},
+		{
+			name:        "unparseable",
+			current:     "nightly",
+			wantOffered: true,
+			wantOutput:  "New version available: v1.2.3",
+		},
 	}
-	if versionsEqual("dev", "v1.2.3") {
-		t.Fatal("development version must not equal a release")
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			executablePath := filepath.Join(root, "repertoire")
+			original := []byte("#!/bin/sh\necho 'repertoire version " + test.current + "'\n")
+			if err := os.WriteFile(executablePath, original, 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			var output strings.Builder
+			err := Run(context.Background(), Options{
+				CurrentVersion: test.current,
+				In:             strings.NewReader(test.input),
+				Out:            &output,
+				Err:            &output,
+				HTTPClient:     server.Client(),
+				APIBaseURL:     server.URL,
+				ExecutablePath: executablePath,
+				GOOS:           "linux",
+				GOARCH:         "amd64",
+				HomeDir:        root,
+			})
+			if err != nil {
+				t.Fatalf("Run: %v\n%s", err, output.String())
+			}
+			if !strings.Contains(output.String(), test.wantOutput) {
+				t.Fatalf("output missing %q:\n%s", test.wantOutput, output.String())
+			}
+			prompted := strings.Contains(output.String(), "Update now?")
+			if prompted != test.wantOffered {
+				t.Fatalf("prompted = %v, want %v:\n%s", prompted, test.wantOffered, output.String())
+			}
+			if test.wantOffered && !strings.Contains(output.String(), "Update cancelled.") {
+				t.Fatalf("offered update was not cancelled:\n%s", output.String())
+			}
+			installed, err := os.ReadFile(executablePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(installed) != string(original) {
+				t.Fatal("executable was replaced")
+			}
+		})
 	}
 }
 

@@ -145,7 +145,7 @@ error names the catalog, the skill, and the commit. `add`, `install`,
 The same keys sign each skill. A trusted catalog skill carries
 `REPERTOIRE.digest.asc` in the skill directory: a detached ASCII signature
 over that skill's content digest. The digest is the same hex hash recorded in
-the lock (paths, modes, symlink targets, and file bytes). The signature file
+the lock (paths, normalized modes, symlink targets, and file bytes). The signature file
 is not part of the hash, so adding it does not change the digest. Either
 declared key may sign. Verification uses the same temporary keyring and the
 same fingerprint check as the commit. A changed skill, a missing

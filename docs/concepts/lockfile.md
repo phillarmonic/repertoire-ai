@@ -56,6 +56,56 @@ A shortened entry, from a project that installed two targets:
 Paths shortened and hashes truncated for readability. Commit the file. It is the
 record of what the team agreed to run.
 
+## The commit is a pin
+
+For a Git catalog, the `commit` field is more than provenance. `bootstrap` and
+`install` check out that exact catalog commit instead of resolving the current
+tip of the catalog's `ref`. A fresh machine or CI job therefore installs the
+same content the lock records, even after the catalog branch has moved. If the
+cached clone does not contain that commit, Repertoire fetches once; if the
+commit is still unavailable it refuses with an error naming the commit and
+`repertoire sync`. The resolved skill digest is also checked against `digest`
+before writing, and a mismatch fails naming both digests.
+
+Only three commands move a locked commit to a newer one:
+
+- `sync` refreshes the tracking catalogs and records their current commits;
+- `update` refreshes the tracking catalogs and moves the skills it updates;
+- `add` resolves the current ref for a newly added requirement and records it.
+
+`bootstrap` and `install` reproduce the lock instead. An entry with no lock
+record resolves the manifest's current catalog ref and is then locked.
+Changing a catalog's `source` or `ref` in the manifest means the lock entry no
+longer describes that registration, so the next `bootstrap` or `install`
+resolves the new source or ref and records it. Local catalogs and `--override`
+paths always resolve their current content because Repertoire cannot check out
+a commit from a working tree.
+
+```mermaid
+flowchart TD
+    L["repertoire.lock.json"] --> R["Read as a pin"]
+    R --> B["bootstrap"]
+    R --> I["install"]
+    R --> D["doctor --fix"]
+    B --> K["resolve the recorded commit; a new or changed entry resolves the current ref"]
+    I --> K
+    D --> K
+    L --> M["Record a newer commit"]
+    M --> S["sync: refresh catalogs, record current commits"]
+    M --> U["update: refresh catalogs, move updated skills"]
+    M --> A["add: resolve the ref and record it"]
+```
+
+The lock is a pin for `bootstrap`, `install` and `doctor --fix`; only `sync`,
+`update` and `add` record a newer commit.
+
+A `scope: global` skill is different: its entry lives in the per-machine global
+lock, never in the committed project lock. The project lock therefore cannot
+pin that skill on another machine. A fresh machine has no global-lock entry for
+it, resolves the catalog's current ref on its first `bootstrap`, and records
+that commit in its own global lock. Use project scope for skills that every
+contributor and CI job must install at the same commit.
+
 ## Editor schema
 
 The lock has a published JSON Schema at
@@ -76,20 +126,31 @@ version `1`. A reader refuses a lock whose `schema` is any other value.
 ## What the digest covers
 
 The digest is a SHA-256 over the skill directory, computed the same way on every
-platform:
+platform and under any umask:
 
 1. Walk the skill directory and collect every path below it.
 2. Skip `REPERTOIRE.digest.asc`, the detached signature file, so a signature does
    not change the hash of the thing it signs.
 3. Sort the paths.
-4. For each path write the relative path, a NUL, the file mode string, and
-   another NUL. For a symlink, then write its target. For a regular file, then
-   write its bytes. Directories contribute their path and mode only.
+4. For each path write the relative path, a NUL, a normalized mode string, and
+   another NUL. A regular file is normalized to `0644`, or `0755` when its owner
+   execute bit is set. A directory is normalized to `0755`, and a symlink to the
+   fixed string `Lrwxr-xr-x` (the value Go reports for a umask 022 checkout on
+   macOS). For a symlink, then write its target. For a regular file, then write
+   its bytes. Directories contribute their path and normalized mode only.
 5. Hash the whole stream.
 
-So a renamed file, a changed permission bit, a swapped symlink and an edited
-line all produce a different digest. The signature file is the one exception,
-and it is the only one.
+So a renamed file, an edited line, a flipped owner execute bit and a swapped
+symlink all produce a different digest. The permission bits a umask changes on
+newly created files and directories do not. The signature file is the one
+exception to what is hashed, and it is the only one.
+
+Locks written by older releases may carry the previous digest, which hashed raw
+permission strings. Repertoire still accepts that legacy value when it compares
+an installed copy with the digest already recorded in a lock, so a copy locked
+under umask 002 is not reported as locally modified. The next lock write records
+the canonical digest. Signatures are verified only against the canonical digest;
+see [Targets and security](targets-security.md#skill-digest-signatures).
 
 ## Why the digest is per target
 
@@ -164,6 +225,23 @@ updated demo
 config directory is `~/Library/Application Support` on macOS and `~/.config` on
 Linux. The project lock is the one to commit; it is what a teammate and a CI job
 read.
+
+## Reading a lock in another checkout
+
+`locations` and artifact `destination` values are absolute paths, so a lock
+written in one checkout names that checkout. Repertoire reads them against the
+checkout it is running in: when a recorded location ends with a target's
+relative install path, it derives the former project root and rebases every
+location and project artifact destination onto the current Git root. Relative
+paths in a lock are read as relative to the current checkout. Command entries
+and global skill locations are user-level paths and are not rebased.
+
+A lock written at another path therefore works for `bootstrap`,
+`install --project`, `update`, `remove` and `doctor` without `--force`.
+Repertoire keeps writing absolute paths so an older release can still read the
+lock. A destination that escapes the current checkout, traverses a symlink, or
+cannot be traced to a former root is refused, and the error names the lock
+entry.
 
 ## What it does not prove
 

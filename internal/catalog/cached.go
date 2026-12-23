@@ -35,10 +35,11 @@ func (m *Manager) ListCached() ([]Source, error) {
 		if err != nil || sourceURL == "" {
 			continue
 		}
+		normalized := NormalizeSource(sourceURL)
 		sources = append(sources, Source{
-			Name: entry.Name(),
+			Name: cachedCatalogName(entry.Name(), normalized),
 			Registration: state.CatalogRegistration{
-				Source: NormalizeSource(sourceURL),
+				Source: normalized,
 			},
 		})
 	}

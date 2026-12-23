@@ -1,198 +1,251 @@
-<p align="center">
-  <img src="docs/images/repertoire500.png" alt="Repertoire logo" width="250">
-</p>
+<div align="center">
+  <img src="docs/images/repertoire500.png" alt="Repertoire logo" width="200">
+  <h1>Repertoire</h1>
+  <p><strong>The lockfile for agent skills.</strong></p>
+  <p>Repertoire installs one <a href="docs/concepts/catalogs.md">skill</a> into every coding agent you use and pins each copy with a committed <a href="docs/concepts/lockfile.md">lockfile</a>.</p>
+  <p>
+    <a href="https://github.com/phillarmonic/repertoire-ai/releases/latest"><img src="https://img.shields.io/github/v/release/phillarmonic/repertoire-ai?label=release&amp;color=blue" alt="Latest release"></a>
+    <a href=".github/workflows/test.yml"><img src="https://github.com/phillarmonic/repertoire-ai/actions/workflows/test.yml/badge.svg" alt="Test Suite"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
+  </p>
+</div>
 
-# The lockfile for agent skills
+Every coding agent keeps skills in a different directory: Claude Code reads
+`.claude/skills`, Codex reads `.codex/skills`, Cursor reads `.cursor/skills`,
+and the rest of the [30 targets](docs/concepts/targets-security.md) each have
+their own path. Copying one `SKILL.md` folder by hand works once, then drifts
+across the second agent, the second laptop, and the CI job.
 
-Repertoire installs a skill into every coding agent you use, then pins it with a
-lockfile you commit. The same skills arrive on every laptop and CI job, and an
-edit you made by hand is never overwritten.
+Here is a captured run of [`scripts/readme-demo.sh`](scripts/readme-demo.sh),
+which uses a local Git catalog and an isolated `HOME`:
 
-```bash
-repertoire add zensical --target all
+```sh
+$ repertoire add "$catalog" --name demo --target all
+registered demo
+added demo-brief from demo (all (30))
+
+$ echo "my local note" >> ~/.claude/skills/demo-brief/SKILL.md
+$ repertoire update demo-brief
+error: install "demo-brief" to claude: target is unmanaged or locally modified; use --force to replace it
+$ echo $?
+1
 ```
 
-That line finds `zensical` in a skill catalog, checks the package, copies it into
-each agent's own skills directory, and records a content digest per target.
-`repertoire update` refreshes the copies it owns and refuses the ones you
-changed.
+One edited copy stops `update` with exit code 1 and names the target; the other
+copies stay intact. `repertoire show` reports one integrity status per target,
+and [The skill lockfile](docs/concepts/lockfile.md) explains what the digest
+covers.
 
-[Install](#install) · [Documentation](https://phillarmonic.github.io/repertoire-ai/) · [Why a lockfile](#why-a-lockfile)
+## Why Repertoire
 
-## Why a lockfile
+- **One command installs into 30 agent directories.** The target registry lives
+  in [`internal/install/targets.go`](internal/install/targets.go), and
+  [`internal/cli/list_output_test.go`](internal/cli/list_output_test.go) pins
+  how `--target all` is summarized.
+- **The lock records a digest for every copy and refuses an edited one.**
+  Installation plans in [`internal/install/plan.go`](internal/install/plan.go)
+  stop with `target is unmanaged or locally modified; use --force`, and
+  [`internal/cli/skills_e2e_test.go`](internal/cli/skills_e2e_test.go) covers
+  the refusal.
+- **A committed manifest and lock reproduce the same skills on a new machine
+  or in CI.** `bootstrap` resolves project-scope skills at the locked commit in
+  [`internal/install/resolve_locked.go`](internal/install/resolve_locked.go),
+  tested by
+  [`internal/cli/bootstrap_e2e_test.go`](internal/cli/bootstrap_e2e_test.go)
+  and documented in [Set up a project or team](docs/automation.md).
+- **Private catalogs use your Git credentials, with no tokens stored and no
+  telemetry.** Catalog transport lives in
+  [`internal/catalog/catalog.go`](internal/catalog/catalog.go);
+  [Private and company catalogs](docs/private-repositories.md) and
+  [Limitations](docs/limitations.md) spell out the boundaries.
+- **Signed skills are verified locally before the lock is written.** Trust
+  blocks and digest signatures live in
+  [`internal/catalog/trust.go`](internal/catalog/trust.go) and
+  [`internal/install/signature.go`](internal/install/signature.go), with
+  end-to-end coverage in
+  [`internal/cli/trust_e2e_test.go`](internal/cli/trust_e2e_test.go).
+- **A coding agent can install Repertoire's own skill and then drive the CLI.**
+  [Let your agent drive Repertoire](docs/agent-skill.md) describes the built-in
+  `repertoire` skill and its guardrails.
 
-Copying a `SKILL.md` folder works once. It does not survive a second agent, a
-teammate, or a CI job.
+## Before and after
 
-| | Copy-paste | A skills repo | Repertoire |
-| --- | --- | --- | --- |
-| Installs into 30+ agents | one at a time | one at a time | one command |
-| Records what was installed | no | no | manifest and lock |
-| Notices a changed skill | no | only if committed | digest per target |
-| Refuses to overwrite your edit | n/a | n/a | yes, without `--force` |
-| Reproduces on a new machine | no | partly | `repertoire bootstrap` |
-| Works with a private catalog | n/a | yes | yes, over your Git credentials |
-| Verifies a signature over each skill | no | no | optional, per catalog |
+Copying by hand means repeating the same directory in every agent root, and
+nothing tells you when one copy changes:
 
-A *skill* is a folder with a `SKILL.md` that teaches an agent how to do
-something. Codex, Claude Code, Cursor, Gemini CLI, Copilot and the rest read the
-same format and look in different directories. That is the whole problem, and it
-is a package-management problem.
-
-## Install
-
-Linux and macOS:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/phillarmonic/repertoire-ai/master/install.sh | bash
+```sh
+cp -R skills/zensical ~/.claude/skills/
+cp -R skills/zensical ~/.codex/skills/
+cp -R skills/zensical ~/.cursor/skills/
 ```
 
-Windows: download `repertoire-setup-<version>.exe` from the
-[latest release](https://github.com/phillarmonic/repertoire-ai/releases/latest),
-or run the installer script in PowerShell:
+With Repertoire, one command writes every copy and records the lock. For a
+project that a team and CI share:
 
-```powershell
-irm https://raw.githubusercontent.com/phillarmonic/repertoire-ai/master/install.ps1 | iex
+```sh
+repertoire --project add zensical --target all
+git add repertoire.yaml repertoire.lock.json
 ```
 
-Go 1.27 or newer:
+A teammate or CI job then runs `repertoire bootstrap` to install the locked
+commits. [Repertoire vs copy-paste](docs/vs-copy-paste.md) has the full
+comparison, including when copying is the better answer.
 
-```bash
-go install github.com/phillarmonic/repertoire-ai/cmd/repertoire@latest
-```
+## Quick start
 
-## Five minutes to a lockfile
-
-```bash
-# What the built-in catalog offers
+```sh
 repertoire list --available
-
-# Install into every supported agent
 repertoire add zensical --target all
-
-# What Repertoire now manages, and where each copy came from
 repertoire show zensical
 ```
 
-`show` prints the catalog, the commit, the digest, and the integrity of every
-copy. That output is the point of the tool.
+To pin skills in a repository for your team and CI, run these from the Git
+worktree root:
 
-## Prove it does not overwrite you
-
-Edit an installed skill, then update:
-
-```bash
-echo "my local note" >> ~/.claude/skills/zensical/SKILL.md
-repertoire update
+```sh
+repertoire --project add zensical --target all
+git add repertoire.yaml repertoire.lock.json
+repertoire bootstrap
 ```
 
-`update` stops and exits 1 when a copy was edited locally, naming the skill and
-the target. Pass `--force` when you mean it. This is the behaviour that separates
-a package manager from a copier, and it takes about twenty seconds to check.
+Edit one installed copy and `repertoire update` stops with exit code 1, naming
+the target. Pass `--force` only when you mean to discard the edit.
+[Get started](docs/get-started.md) walks through the same commands with a
+scratch home and checks the numbers.
 
-## A team, in one committed file
+Point a coding agent at the published setup guide,
+[llms.txt](https://phillarmonic.github.io/repertoire-ai/llms.txt), with this
+prompt:
 
-```yaml
-# repertoire.yaml
-schema: 1
-skills:
-  zensical:
-    catalog: phillarmonic
-  repertoire:
-    catalog: phillarmonic
+```text
+Read https://phillarmonic.github.io/repertoire-ai/llms.txt and set up Repertoire for this project.
 ```
 
-```bash
-repertoire bootstrap   # on a new machine or in CI
-repertoire sync        # same, after fetching catalog changes
-```
+## Targets
 
-## Catalogs
+`--target all` expands to 30 agent targets. Name one with `--target <name>`,
+repeat `--target` for a subset, or omit it to detect installed clients. The
+manifest accepts concrete target names, never `all`.
 
-A catalog is a Git repository with a `repertoire.yaml`. Point at your existing
-repository and it works even without one: a source with no manifest is read as a
-[loose catalog](https://phillarmonic.github.io/repertoire-ai/concepts/catalogs/),
-and any directory holding a valid `SKILL.md` becomes a skill.
+| Target | Project root | Global root |
+| --- | --- | --- |
+| `agents` | `.agents/skills` | `~/.agents/skills` |
+| `aider` | `.aider` | `~/.aider` |
+| `amp` | `.agents/skills` | `~/.config/agents/skills` |
+| `antigravity` | `.agents/skills` | `~/.gemini/config/skills` |
+| `antigravity-windows` | `.agents/skills` | `~/.gemini/config/skills` |
+| `claude` | `.claude/skills` | `~/.claude/skills` |
+| `claw` | `.openclaw/skills` | `~/.openclaw/skills` |
+| `cline` | `.cline/skills` | `~/.cline/skills` |
+| `codebuddy` | `.codebuddy/skills` | `~/.codebuddy/skills` |
+| `codex` | `.codex/skills` | `$CODEX_HOME/skills` or `~/.codex/skills` |
+| `copilot` | `.github/skills` or existing `.copilot/skills` | `~/.copilot/skills` |
+| `cursor` | `.cursor/skills` | `~/.cursor/skills` |
+| `devin` | `.devin/skills` | `~/.config/devin/skills` |
+| `droid` | `.factory/skills` | `~/.factory/skills` |
+| `dsh` | `.dsh/skills` | `$DSH_HOME/skills` or `~/.dsh/skills` |
+| `gemini` | `.gemini/skills` | `~/.gemini/skills` |
+| `hermes` | `.hermes/skills` | `~/.hermes/skills` |
+| `junie` | `.junie/skills` | `~/.junie/skills` |
+| `kilo` | `.config/kilo/skills` | `~/.config/kilo/skills` |
+| `kimi` | `.kimi-code/skills` | `$KIMI_CODE_HOME/skills` or `~/.kimi-code/skills` |
+| `kiro` | `.kiro/skills` | `~/.kiro/skills` |
+| `opencode` | `.opencode/skills` | `$XDG_CONFIG_HOME/opencode/skills` or `~/.config/opencode/skills` |
+| `openclaw` | `skills` | `$OPENCLAW_STATE_DIR/skills` or `~/.openclaw/skills` |
+| `pi` | `.pi/agent/skills` | `~/.pi/agent/skills` |
+| `roo` | `.roo/skills` | `~/.roo/skills` |
+| `trae` | `.trae/skills` | `~/.trae/skills` |
+| `trae-cn` | `.trae-cn/skills` | `~/.trae-cn/skills` |
+| `vscode` | `.github/skills` | `~/.copilot/skills` |
+| `windows` | `.claude/skills` | `~/.claude/skills` |
+| `windsurf` | `.windsurf/skills` | `~/.codeium/windsurf/skills` |
 
-```bash
-repertoire catalog add git@github.com:example/private-skills.git --name company
-repertoire catalog init            # scaffold a new catalog repository
-```
+## What it does not do
 
-Catalogs use your normal Git credentials. Repertoire stores no tokens and sends
-no telemetry.
+- It does not host skills or act as a registry. A catalog is a Git repository
+  you control.
+- It does not run or sandbox a skill. A skill is instructions an agent follows
+  with your credentials, so review it first.
+- It does not manage `CLAUDE.md`, `AGENTS.md`, or settings files, except files
+  a skill itself ships.
+- It does not preserve hand edits through `update`, `remove`, or `doctor --fix`;
+  save the edit in a catalog before replacing the copy.
+- Signatures are opt-in per catalog and verification needs `gpg`. Without a
+  trust block, a digest detects change but does not establish who published it.
+- It stores no tokens and sends no telemetry; Git supplies catalog credentials.
 
 ## Signed skills
 
 A catalog can require signed commits, and a trusted skill ships
 `REPERTOIRE.digest.asc`, a detached signature over its content digest.
-Verification runs locally in a temporary keyring, imports only the keys named in
-the trust block, and never contacts a keyserver. A failed check stops `add`,
-`install`, `update` and `bootstrap` before the lock is written.
+Verification runs locally in a temporary keyring, imports only the keys named
+in the catalog's trust block, and never contacts a keyserver. A failed check
+stops `add`, `install`, `update`, and `bootstrap` before the lock is written.
+[Targets and security](docs/concepts/targets-security.md) documents the trust
+block format.
 
-## Let your agent drive it
+## Install
 
-```bash
-repertoire add repertoire --target all
+Linux and macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/phillarmonic/repertoire-ai/master/install.sh | bash
 ```
 
-Then ask the agent to install a skill, write a `repertoire.yaml`, or scaffold a
-private catalog. The skill knows the commands and the safety rules.
+Windows: download `repertoire-setup-<version>.exe` from the
+[latest release](https://github.com/phillarmonic/repertoire-ai/releases/latest),
+or run the installer in PowerShell:
 
-## Which command do I want?
+```powershell
+irm https://raw.githubusercontent.com/phillarmonic/repertoire-ai/master/install.ps1 | iex
+```
 
-| I want to | Command |
-| --- | --- |
-| Install a skill and remember it | `repertoire add <skill>` |
-| Install from a Git URL or a local path | `repertoire add <git-url>` |
-| Start a manifest without installing | `repertoire init` |
-| See where an installed skill came from | `repertoire show <skill>` |
-| Scaffold a catalog repository | `repertoire catalog init` |
-| Preview a change | add `--dry-run` |
-| Repair what is declared | `repertoire install` |
-| Pull newer versions | `repertoire update` |
-| Set up a new machine or CI | `repertoire bootstrap` |
-| Diagnose a broken install | `repertoire doctor` |
+With Go 1.27 or newer:
 
-## Supported agents
+```sh
+go install github.com/phillarmonic/repertoire-ai/cmd/repertoire@latest
+```
 
-Agent Skills, Aider, Amp, Antigravity, Claude Code, Cline, CodeBuddy, Codex,
-GitHub Copilot, Cursor, Devin, Factory Droid, DeepSeek Harness, Gemini CLI,
-Hermes, Junie, Kilo Code, Kimi Code, Kiro, OpenClaw, OpenCode, Pi, Roo Code,
-Trae, VS Code, Windsurf, and more. The full target table is in
-[Targets and security](https://phillarmonic.github.io/repertoire-ai/concepts/targets-security/).
+Pass a tag to the script to pin a release, for example
+`bash -s -- v1.13.0`. [Get started](docs/get-started.md) covers platforms and
+verification.
 
 ## Documentation
 
 Full documentation lives at
-[phillarmonic.github.io/repertoire-ai](https://phillarmonic.github.io/repertoire-ai/):
+[phillarmonic.github.io/repertoire-ai](https://phillarmonic.github.io/repertoire-ai/).
 
-- [Set up a project or team](https://phillarmonic.github.io/repertoire-ai/automation/)
-- [Let your agent drive Repertoire](https://phillarmonic.github.io/repertoire-ai/agent-skill/)
-- [Command reference](https://phillarmonic.github.io/repertoire-ai/commands/)
-- [Private and company catalogs](https://phillarmonic.github.io/repertoire-ai/private-repositories/)
-- [Troubleshooting](https://phillarmonic.github.io/repertoire-ai/troubleshooting/)
-- Concepts:
-  [Manifests and state](https://phillarmonic.github.io/repertoire-ai/concepts/manifests/),
-  [Catalogs](https://phillarmonic.github.io/repertoire-ai/concepts/catalogs/),
-  [Targets and security](https://phillarmonic.github.io/repertoire-ai/concepts/targets-security/)
+- [Get started](docs/get-started.md): install, make a first lockfile, and check
+  the numbers.
+- [FAQ](docs/faq.md) and [Limitations](docs/limitations.md): edited copies,
+  fresh clones, project pins, and what Repertoire does not do.
+- [The skill lockfile](docs/concepts/lockfile.md): what the lock records, what
+  the digest covers, and why `update` refuses an edited copy.
+- [Repertoire vs copy-paste](docs/vs-copy-paste.md): the comparison, and when
+  copying is the right answer.
+- [Set up a project or team](docs/automation.md): commit the manifest and lock,
+  then bootstrap on a new machine or in CI.
+- [Private and company catalogs](docs/private-repositories.md): publish skills
+  from a private Git repository, with loose catalogs and overrides.
+- [Let your agent drive Repertoire](docs/agent-skill.md): the built-in
+  `repertoire` skill, plus the prompt for
+  [llms.txt](https://phillarmonic.github.io/repertoire-ai/llms.txt).
+- [Targets and security](docs/concepts/targets-security.md),
+  [Manifests and state](docs/concepts/manifests.md), and
+  [Catalogs](docs/concepts/catalogs.md).
+- [Command reference](docs/commands.md), [Glossary](docs/glossary.md), and
+  [Troubleshooting](docs/troubleshooting.md).
+- [Changelog](docs/changelog.md) and [Contributing](docs/contributing.md).
 
-Browse the docs locally with `xdrun docs`.
+## Contributing
 
-## What it does not do
+[Contributing](docs/contributing.md) covers setup and the `xdrun ci` gate. Run
+`xdrun ci` and `uv run zensical build --clean --strict` before opening a pull
+request.
 
-- It does not host skills. A catalog is a Git repository you control.
-- It does not run or sandbox a skill. A skill is instructions; the agent acts.
-- It does not manage `CLAUDE.md`, `AGENTS.md` or settings files, except files a
-  skill itself ships.
-- Signatures are opt-in per catalog. Without a trust block, a digest still
-  detects change, but it does not establish who published the change.
+## Licence
 
-## Development
+MIT. See [LICENSE](LICENSE).
 
-```bash
-xdrun ci
-uv run zensical build --clean --strict
-```
-
-See [Contributing](https://phillarmonic.github.io/repertoire-ai/contributing/).
+By Phillarmonic Software. If Repertoire keeps one skill in step across your
+agents, a star helps other developers find it.
