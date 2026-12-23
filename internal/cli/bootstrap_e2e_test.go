@@ -141,6 +141,97 @@ skills:
 		}
 	})
 
+	t.Run("omitted ref matches explicit default branch for global skills", func(t *testing.T) {
+		project, home, environment := bootstrapEnvironment(t)
+		_, remote, firstCommit := createTrackingCatalog(t)
+		writeBootstrapFile(t, project, `schema: 1
+catalogs:
+  tracking:
+    source: file://`+remote+`
+skills:
+  tracked:
+    catalog: tracking
+    scope: global
+    targets: [agents]
+`)
+		runCommandWithEnv(t, project, environment, binary, "bootstrap")
+		globalSkill := filepath.Join(home, ".agents", "skills", "tracked", "version.txt")
+		assertFileContent(t, globalSkill, "v1")
+
+		writeBootstrapFile(t, project, `schema: 1
+catalogs:
+  tracking:
+    source: file://`+remote+`
+    ref: main
+skills:
+  tracked:
+    catalog: tracking
+    scope: global
+    targets: [agents]
+`)
+		dryRun := runCommandWithEnv(t, project, environment, binary, "--dry-run", "bootstrap")
+		if strings.Contains(dryRun, "different catalog source or ref") {
+			t.Fatalf("dry-run refused the same catalog ref:\n%s", dryRun)
+		}
+		runCommandWithEnv(t, project, environment, binary, "bootstrap")
+		assertFileContent(t, globalSkill, "v1")
+		lock, err := state.LoadLock(filepath.Join(globalConfigRoot(home), "repertoire.lock.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := lock.Skills["tracked"]
+		if entry.Commit != firstCommit || entry.Ref != "" {
+			t.Fatalf("global lock entry = commit %s ref %q, want commit %s and the recorded empty ref", entry.Commit, entry.Ref, firstCommit)
+		}
+	})
+
+	t.Run("omitted lock ref pins an explicit default branch on an empty cache", func(t *testing.T) {
+		firstProject, _, firstEnvironment := bootstrapEnvironment(t)
+		work, remote, firstCommit := createTrackingCatalog(t)
+		manifest := func(ref string) string {
+			return `schema: 1
+catalogs:
+  tracking:
+    source: file://` + remote + ref + `
+skills:
+  tracked:
+    catalog: tracking
+    scope: project
+    targets: [agents]
+`
+		}
+		writeBootstrapFile(t, firstProject, manifest(""))
+		runCommandWithEnv(t, firstProject, firstEnvironment, binary, "bootstrap")
+		committedLock := readFileForTest(t, filepath.Join(firstProject, "repertoire.lock.json"))
+
+		if err := os.WriteFile(filepath.Join(work, "skills", "tracked", "version.txt"), []byte("v2"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, work, "commit", "-qam", "v2")
+		runGit(t, work, "push", "-q", "origin", "main")
+
+		project, home, environment := bootstrapEnvironment(t)
+		writeBootstrapFile(t, project, manifest("\n    ref: main"))
+		if err := os.WriteFile(filepath.Join(project, "repertoire.lock.json"), []byte(committedLock), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := snapshotTrees(t, home, project)
+		dryRun := runCommandWithEnv(t, project, environment, binary, "--dry-run", "bootstrap")
+		assertSnapshotUnchanged(t, "empty-cache omitted ref dry-run", before, snapshotTrees(t, home, project))
+		if !strings.Contains(dryRun, "at commit "+firstCommit+" if main is the default branch") {
+			t.Fatalf("empty-cache dry-run did not report the conditional pin:\n%s", dryRun)
+		}
+		runCommandWithEnv(t, project, environment, binary, "bootstrap")
+		assertFileContent(t, filepath.Join(project, ".agents", "skills", "tracked", "version.txt"), "v1")
+		lock, err := state.LoadLock(filepath.Join(project, "repertoire.lock.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entry := lock.Skills["tracked"]; entry.Commit != firstCommit || entry.Ref != "main" {
+			t.Fatalf("project lock entry = commit %s ref %q, want commit %s ref main", entry.Commit, entry.Ref, firstCommit)
+		}
+	})
+
 	t.Run("global skill manages project instructions without a project lock", func(t *testing.T) {
 		project, home, environment := bootstrapEnvironment(t)
 		catalogRoot := createBootstrapIntegrationCatalog(t, "v1")

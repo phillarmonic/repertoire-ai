@@ -17,6 +17,24 @@ This page mirrors [`CHANGELOG.md`](https://github.com/phillarmonic/repertoire-ai
 
 ### Security
 
+## [1.14.1] - 2026-12-23
+
+### Added
+
+### Changed
+
+### Fixed
+
+- An omitted catalog ref and the remote default branch it tracks are now the
+  same ref when matching a lock entry or protecting a global skill. A project
+  that spells out the default branch no longer conflicts with a global skill
+  installed from the built-in catalog, and the lock pin still applies, even
+  without a cached clone or when the branch tip is broken. The global lock keeps
+  the ref spelling it already records, and a dry-run without a clone names the
+  locked commit and the default branch it depends on.
+
+### Security
+
 ## [1.14.0] - 2026-12-23
 
 ### Added

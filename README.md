@@ -36,6 +36,14 @@ copies stay intact. `repertoire show` reports one integrity status per target,
 and [The skill lockfile](docs/concepts/lockfile.md) explains what the digest
 covers.
 
+## Set it up with a coding agent
+
+Paste this prompt into your agent:
+
+```text
+Read https://phillarmonic.github.io/repertoire-ai/llms.txt and set up Repertoire for this project.
+```
+
 ## Why Repertoire
 
 - **One command installs into 30 agent directories.** The target registry lives
@@ -112,14 +120,6 @@ Edit one installed copy and `repertoire update` stops with exit code 1, naming
 the target. Pass `--force` only when you mean to discard the edit.
 [Get started](docs/get-started.md) walks through the same commands with a
 scratch home and checks the numbers.
-
-Point a coding agent at the published setup guide,
-[llms.txt](https://phillarmonic.github.io/repertoire-ai/llms.txt), with this
-prompt:
-
-```text
-Read https://phillarmonic.github.io/repertoire-ai/llms.txt and set up Repertoire for this project.
-```
 
 ## Targets
 

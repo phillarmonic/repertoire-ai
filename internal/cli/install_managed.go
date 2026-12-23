@@ -37,6 +37,7 @@ type managedInstall struct {
 	pin                  bool
 	dryRun               bool
 	locked               bool
+	keepLockedRef        bool
 	hooksEnabled         bool
 	instructionsEnabled  bool
 }
@@ -130,6 +131,8 @@ func (run *managedInstall) resolve() (bool, error) {
 				if run.pin && run.locked {
 					if commit := installer.LockedCommitForSource(manager, run.entry, source); commit != "" {
 						cloneLine += " at commit " + commit
+					} else if commit, ref := installer.ConditionalLockedCommit(manager, run.entry, source); commit != "" {
+						cloneLine += fmt.Sprintf(" at commit %s if %s is the default branch", commit, ref)
 					}
 				}
 				_, _ = fmt.Fprintln(run.command.OutOrStdout(), cloneLine)
@@ -162,9 +165,13 @@ func (run *managedInstall) resolve() (bool, error) {
 	}
 	run.targets = targets
 	if run.locked {
-		if run.protectGlobal && run.scope.Global && !run.force {
+		if run.protectGlobal && run.scope.Global {
 			source := catalog.RedactSource(catalog.NormalizeSource(run.resolved.Catalog.Registration.Source))
-			if run.entry.Catalog != run.resolved.Catalog.Name || run.entry.Source != source || run.entry.Ref != run.resolved.Catalog.Registration.Ref {
+			// Projects sharing a global skill may spell the same ref differently.
+			// Keep the recorded spelling so they do not rewrite each other's lock.
+			run.keepLockedRef = run.entry.Catalog == run.resolved.Catalog.Name && run.entry.Source == source &&
+				manager.RefsMatch(run.resolved.Catalog.Source, run.entry.Ref, run.resolved.Catalog.Registration.Ref)
+			if !run.keepLockedRef && !run.force {
 				if run.dryRun {
 					_, _ = fmt.Fprintf(run.command.OutOrStdout(), "would refuse: global skill %q is managed from a different catalog source or ref\n", run.name)
 				}
@@ -336,8 +343,12 @@ func (run *managedInstall) record() error {
 
 func (run *managedInstall) lockEntry(targetNames []string) state.LockSkill {
 	source := catalog.RedactSource(run.resolved.Catalog.Registration.Source)
+	ref := run.resolved.Catalog.Registration.Ref
+	if run.keepLockedRef {
+		ref = run.entry.Ref
+	}
 	return state.LockSkill{
-		Catalog: run.resolved.Catalog.Name, Source: source, Ref: run.resolved.Catalog.Registration.Ref,
+		Catalog: run.resolved.Catalog.Name, Source: source, Ref: ref,
 		Version: run.resolved.Version,
 		Commit:  run.resolved.Catalog.Commit, Digest: run.resolved.Digest, TargetDigests: run.targetDigests,
 		Targets: targetNames, Locations: run.locations, Artifacts: run.artifacts, Commands: run.commands,
