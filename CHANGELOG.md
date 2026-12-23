@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Catalog checkouts disable Git's `core.autocrlf` conversion, so the files Repertoire hashes keep the committed bytes and a signature made on Linux or macOS verifies on Windows with a converting Git config.
 - Skill frontmatter now ends only at a delimiter line, so a description
   containing three dashes no longer splits the header early. That used to
   truncate the description and drop `disable-model-invocation` (so no command

@@ -11,12 +11,13 @@ import (
 
 func TestCachePathKeysBySourceAndName(t *testing.T) {
 	t.Parallel()
-	one := cachePath("/cache", Source{Name: "team", Registration: state.CatalogRegistration{Source: "https://example.test/acme/one.git"}})
-	two := cachePath("/cache", Source{Name: "team", Registration: state.CatalogRegistration{Source: "https://example.test/acme/two.git"}})
+	root := filepath.Join(t.TempDir(), "cache")
+	one := cachePath(root, Source{Name: "team", Registration: state.CatalogRegistration{Source: "https://example.test/acme/one.git"}})
+	two := cachePath(root, Source{Name: "team", Registration: state.CatalogRegistration{Source: "https://example.test/acme/two.git"}})
 	if one == two {
 		t.Fatalf("distinct sources share cache path %q", one)
 	}
-	if filepath.Dir(one) != "/cache" || filepath.Dir(two) != "/cache" {
+	if filepath.Dir(one) != root || filepath.Dir(two) != root {
 		t.Fatalf("cache paths escaped root: %q %q", one, two)
 	}
 
@@ -26,8 +27,8 @@ func TestCachePathKeysBySourceAndName(t *testing.T) {
 	if !SameSource(shorthand.Registration.Source, full.Registration.Source) {
 		t.Fatal("expected github shorthand and clone URL to match")
 	}
-	if cachePath("/cache", shorthand) != cachePath("/cache", full) {
-		t.Fatalf("matching sources used different cache paths: %q vs %q", cachePath("/cache", shorthand), cachePath("/cache", full))
+	if cachePath(root, shorthand) != cachePath(root, full) {
+		t.Fatalf("matching sources used different cache paths: %q vs %q", cachePath(root, shorthand), cachePath(root, full))
 	}
 
 	// SSH and HTTPS are distinct under SameSource, so they keep separate clones.
@@ -39,8 +40,8 @@ func TestCachePathKeysBySourceAndName(t *testing.T) {
 	if SameSource(ssh, https) {
 		t.Fatal("ssh and https sources are expected to stay distinct")
 	}
-	if cachePath("/cache", Source{Name: "skills", Registration: state.CatalogRegistration{Source: ssh}}) ==
-		cachePath("/cache", Source{Name: "skills", Registration: state.CatalogRegistration{Source: https}}) {
+	if cachePath(root, Source{Name: "skills", Registration: state.CatalogRegistration{Source: ssh}}) ==
+		cachePath(root, Source{Name: "skills", Registration: state.CatalogRegistration{Source: https}}) {
 		t.Fatal("ssh and https sources shared a cache path")
 	}
 }
@@ -56,6 +57,33 @@ func TestCacheDirNameKeepsCredentialsOut(t *testing.T) {
 	}
 	if !strings.HasPrefix(dir, "team-") {
 		t.Fatalf("cache directory %q does not start with catalog name", dir)
+	}
+}
+
+func TestMaterializeDisablesLineEndingConversion(t *testing.T) {
+	repository := createCacheTestRepository(t, "alpha")
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(config, []byte("[core]\n\tautocrlf = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+
+	cacheRoot := filepath.Join(t.TempDir(), "cache")
+	manager, err := NewManager(cacheRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := Source{Name: "team", Registration: state.CatalogRegistration{Source: "file://" + repository, Ref: "main"}}
+	materialized, err := manager.Materialize(source, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(materialized.Root, "skills", "demo", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(content), "\r") {
+		t.Fatalf("catalog checkout converted line endings: %q", content)
 	}
 }
 

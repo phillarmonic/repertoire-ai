@@ -131,7 +131,7 @@ func TestReinstallRefusesEditedDroppedCopyUnlessForced(t *testing.T) {
 	}
 	before := snapshotTrees(t, project)
 	output := runCommandWithEnvError(t, project, environment, binary, "--project", "install", "demo", "--target", "codex", "--no-hooks")
-	if !strings.Contains(output, "locally modified") || !strings.Contains(output, claudeDir) {
+	if !strings.Contains(output, "locally modified") || !outputContainsPath(output, claudeDir) {
 		t.Fatalf("expected refusal naming %s, got:\n%s", claudeDir, output)
 	}
 	assertRecoveryTreeUnchanged(t, "edited dropped copy", before, snapshotTrees(t, project))

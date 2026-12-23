@@ -445,9 +445,11 @@ func gitEnvironment() []string {
 
 // gitArguments prefixes catalog operations with -c http.version=HTTP/1.1:
 // some networks answer GitHub's HTTP/2 POSTs with spurious 401s, which git
-// reports as a credential failure. HTTP/1.1 is unaffected.
+// reports as a credential failure. HTTP/1.1 is unaffected. It also disables
+// core.autocrlf so a checkout preserves the committed bytes that skill digests
+// and signatures cover, regardless of the user's Git line-ending config.
 func gitArguments(directory string, arguments []string) []string {
-	commandArguments := []string{"-c", "http.version=HTTP/1.1"}
+	commandArguments := []string{"-c", "http.version=HTTP/1.1", "-c", "core.autocrlf=false"}
 	if directory != "" {
 		commandArguments = append(commandArguments, "-C", directory)
 	}
