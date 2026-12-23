@@ -140,6 +140,97 @@ func TestResolveLockedPinsRecordedCommitAfterBranchMoved(t *testing.T) {
 	}
 }
 
+func TestResolveLockedMatchesOmittedRefWithDefaultBranch(t *testing.T) {
+	t.Parallel()
+	repository := initLockedCatalogRepo(t, "v1")
+	first := installGitOutput(t, repository, "rev-parse", "HEAD")
+	source := "file://" + repository
+	manifest := state.NewManifest()
+	manifest.Catalogs["company"] = state.CatalogRegistration{Source: source, Ref: "main"}
+	manager, err := catalog.NewManager(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	original, err := Resolve(manager, manifest, "demo", "company", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := commitLockedCatalogSkill(t, repository, "v2")
+	entry := state.LockSkill{
+		Catalog: "company",
+		Source:  catalog.RedactSource(catalog.NormalizeSource(source)),
+		Ref:     "",
+		Commit:  first,
+		Digest:  original.Digest,
+	}
+
+	pinned, applied, err := ResolveLocked(manager, manifest, "demo", "company", false, entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !applied || pinned.Catalog.Commit != first || pinned.Digest != original.Digest {
+		t.Fatalf("omitted lock ref resolution = commit %s digest %s applied %v, want %s %s true", pinned.Catalog.Commit, pinned.Digest, applied, first, original.Digest)
+	}
+	content, err := os.ReadFile(filepath.Join(pinned.Root, "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "v1") || strings.Contains(string(content), "v2") {
+		t.Fatalf("pinned content = %q, want older v1 instead of %s", content, second)
+	}
+
+	manifestWithoutRef := state.NewManifest()
+	manifestWithoutRef.Catalogs["company"] = state.CatalogRegistration{Source: source}
+	entry.Ref = "main"
+	pinned, applied, err = ResolveLocked(manager, manifestWithoutRef, "demo", "company", false, entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !applied || pinned.Catalog.Commit != first || pinned.Digest != original.Digest {
+		t.Fatalf("explicit lock ref resolution = commit %s digest %s applied %v, want %s %s true", pinned.Catalog.Commit, pinned.Digest, applied, first, original.Digest)
+	}
+}
+
+func TestResolveLockedPinsWithoutCachedClone(t *testing.T) {
+	t.Parallel()
+	repository := initLockedCatalogRepo(t, "v1")
+	first := installGitOutput(t, repository, "rev-parse", "HEAD")
+	// A tip that cannot be loaded proves the pin is resolved without reading it.
+	if err := os.WriteFile(filepath.Join(repository, "repertoire.yaml"), []byte("schema: [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	installGitOutput(t, repository, "commit", "-qam", "break the catalog")
+	source := "file://" + repository
+
+	for _, testCase := range []struct{ name, lockRef, manifestRef string }{
+		{name: "omitted lock ref", lockRef: "", manifestRef: "main"},
+		{name: "omitted manifest ref", lockRef: "main", manifestRef: ""},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			manager, err := catalog.NewManager(filepath.Join(t.TempDir(), "cache"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			manifest := state.NewManifest()
+			manifest.Catalogs["company"] = state.CatalogRegistration{Source: source, Ref: testCase.manifestRef}
+			resolved, applied, err := ResolveLocked(manager, manifest, "demo", "company", false, state.LockSkill{
+				Catalog: "company",
+				Source:  catalog.RedactSource(catalog.NormalizeSource(source)),
+				Ref:     testCase.lockRef,
+				Commit:  first,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !applied || resolved.Catalog.Commit != first {
+				t.Fatalf("resolution = commit %s applied %v, want %s true", resolved.Catalog.Commit, applied, first)
+			}
+		})
+	}
+}
+
 func TestResolveLockedMissingCommitNamesRecoveryCommand(t *testing.T) {
 	t.Parallel()
 	repository := initLockedCatalogRepo(t, "v1")

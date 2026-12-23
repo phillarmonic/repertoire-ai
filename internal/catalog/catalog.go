@@ -228,6 +228,41 @@ func hasCommit(root, commit string) bool {
 	return runGit(root, "cat-file", "-e", commit+"^{commit}") == nil
 }
 
+// EnsureClone clones a remote catalog into the cache when it is not there yet.
+// It does not read the catalog or verify its commit, so a bad branch tip cannot
+// fail it. Local catalogs and overrides need no clone.
+func (m *Manager) EnsureClone(source Source) error {
+	if err := validateCatalogSource(source); err != nil {
+		return err
+	}
+	source.Registration.Source = NormalizeSource(source.Registration.Source)
+	if _, overridden := m.OverrideFor(source); overridden || IsLocal(source.Registration.Source) {
+		return nil
+	}
+	_, err := m.ensureClone(source)
+	return err
+}
+
+// ensureClone returns the cached clone for a validated, normalized remote
+// source, creating it when it is missing.
+func (m *Manager) ensureClone(source Source) (string, error) {
+	root, cached, err := m.lookupCachedClone(source)
+	if err != nil {
+		return "", fmt.Errorf("inspect catalog cache: %w", err)
+	}
+	if cached {
+		return root, nil
+	}
+	// #nosec G301 -- cache root keeps the shared 0755 directory convention
+	if mkdirErr := os.MkdirAll(m.CacheRoot, 0o755); mkdirErr != nil {
+		return "", fmt.Errorf("create catalog cache: %w", mkdirErr)
+	}
+	if runErr := runGit("", "clone", "--quiet", "--", source.Registration.Source, root); runErr != nil {
+		return "", fmt.Errorf("clone catalog %q from %s: %w", source.Name, RedactSource(source.Registration.Source), runErr)
+	}
+	return root, nil
+}
+
 func (m *Manager) Materialize(source Source, refresh bool) (Materialized, error) {
 	if err := validateCatalogSource(source); err != nil {
 		return Materialized{}, err
@@ -254,18 +289,9 @@ func (m *Manager) Materialize(source Source, refresh bool) (Materialized, error)
 		return m.materializeFromRoot(source, absolute, false)
 	}
 
-	root, cached, err := m.lookupCachedClone(source)
+	root, err := m.ensureClone(source)
 	if err != nil {
-		return Materialized{}, fmt.Errorf("inspect catalog cache: %w", err)
-	}
-	if !cached {
-		// #nosec G301 -- cache root keeps the shared 0755 directory convention
-		if mkdirErr := os.MkdirAll(m.CacheRoot, 0o755); mkdirErr != nil {
-			return Materialized{}, fmt.Errorf("create catalog cache: %w", mkdirErr)
-		}
-		if runErr := runGit("", "clone", "--quiet", "--", source.Registration.Source, root); runErr != nil {
-			return Materialized{}, fmt.Errorf("clone catalog %q from %s: %w", source.Name, RedactSource(source.Registration.Source), runErr)
-		}
+		return Materialized{}, err
 	}
 	fetched := false
 	if refresh {

@@ -23,7 +23,7 @@ func ResolveLocked(
 ) (ResolvedSkill, bool, error) {
 	return resolveLockedWith(manager, manifest, name, catalogName, entry, func(source catalog.Source) (catalog.Materialized, error) {
 		return manager.Materialize(source, refresh)
-	})
+	}, manager.EnsureClone)
 }
 
 // ResolveLockedCached is ResolveLocked for dry-run. It inspects an existing
@@ -37,7 +37,7 @@ func ResolveLockedCached(
 ) (ResolvedSkill, bool, error) {
 	return resolveLockedWith(manager, manifest, name, catalogName, entry, func(source catalog.Source) (catalog.Materialized, error) {
 		return manager.InspectCached(source)
-	})
+	}, nil)
 }
 
 func resolveLockedWith(
@@ -46,11 +46,17 @@ func resolveLockedWith(
 	name, catalogName string,
 	entry state.LockSkill,
 	materialize func(catalog.Source) (catalog.Materialized, error),
+	ensureClone func(catalog.Source) error,
 ) (ResolvedSkill, bool, error) {
 	resolved, err := resolveWith(manifest, name, catalogName, func(source catalog.Source) (catalog.Materialized, error) {
-		if commit := LockedCommitForSource(manager, entry, source); commit != "" {
-			source.PinnedCommit = commit
+		// An omitted ref and an explicit default branch can only be matched
+		// against a clone, so create it before deciding whether the pin applies.
+		if ensureClone != nil && sameRegistration(entry, source) {
+			if err := ensureClone(source); err != nil {
+				return catalog.Materialized{}, err
+			}
 		}
+		source.PinnedCommit = LockedCommitForSource(manager, entry, source)
 		return materialize(source)
 	})
 	if err != nil {
@@ -63,10 +69,26 @@ func resolveLockedWith(
 // when entry does not describe this manifest registration or when the source
 // is a local catalog or override, which always resolves current content.
 func LockedCommitForSource(manager *catalog.Manager, entry state.LockSkill, source catalog.Source) string {
-	if !pinApplies(entry, source) || isLocalOrOverridden(manager, source) {
+	if !pinApplies(manager, entry, source) || isLocalOrOverridden(manager, source) {
 		return ""
 	}
 	return entry.Commit
+}
+
+// ConditionalLockedCommit covers a dry-run without a cached clone, where an
+// omitted ref cannot be compared with an explicit one. It returns the locked
+// commit and the ref that must be the default branch for the pin to apply, or
+// empty strings when the outcome does not depend on the default branch.
+func ConditionalLockedCommit(manager *catalog.Manager, entry state.LockSkill, source catalog.Source) (commit, ref string) {
+	if !sameRegistration(entry, source) || isLocalOrOverridden(manager, source) {
+		return "", ""
+	}
+	locked := strings.TrimSpace(entry.Ref)
+	registered := strings.TrimSpace(source.Registration.Ref)
+	if (locked == "") == (registered == "") {
+		return "", ""
+	}
+	return entry.Commit, locked + registered
 }
 
 // DigestMatchesLockedContent reports whether resolved content matches the
@@ -81,12 +103,19 @@ func DigestMatchesLockedContent(resolved ResolvedSkill, expected string) (bool, 
 
 // pinApplies reports whether entry was recorded from this manifest catalog
 // registration. A changed catalog name, source, or ref means the lock no longer
-// describes what the manifest asks for, so its commit is not forced.
-func pinApplies(entry state.LockSkill, source catalog.Source) bool {
+// describes what the manifest asks for, so its commit is not forced. An
+// omitted ref and the default branch it tracks are the same ref.
+func pinApplies(manager *catalog.Manager, entry state.LockSkill, source catalog.Source) bool {
+	return sameRegistration(entry, source) && manager.RefsMatch(source, entry.Ref, source.Registration.Ref)
+}
+
+// sameRegistration reports whether entry records a commit from the same catalog
+// name and source as this registration, leaving the ref out of the comparison.
+func sameRegistration(entry state.LockSkill, source catalog.Source) bool {
 	if strings.TrimSpace(entry.Commit) == "" || entry.Catalog == "" {
 		return false
 	}
-	if entry.Catalog != source.Name || entry.Ref != source.Registration.Ref {
+	if entry.Catalog != source.Name {
 		return false
 	}
 	locked := normalizeCatalogSource(entry.Source)
