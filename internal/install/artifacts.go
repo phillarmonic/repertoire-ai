@@ -117,7 +117,7 @@ func InstallArtifacts(
 			err = fmt.Errorf("unknown artifact mode %q", artifact.Mode)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("install artifact %q for %s: %w", artifact.ID, targetName, err)
+			return installed, fmt.Errorf("install artifact %q for %s: %w", artifact.ID, targetName, err)
 		}
 		installed = append(installed, entry)
 	}
@@ -366,7 +366,7 @@ func installJSONArtifact(
 			return nil, fmt.Errorf("decode destination JSON: %w", unmarshalErr)
 		}
 	}
-	if hadPrevious && len(previous.ManagedJSON) > 0 {
+	if hadPrevious && len(previous.ManagedJSON) > 0 && len(bytes.TrimSpace(existingBytes)) > 0 {
 		oldFragment, _, decodeErr := decodeJSONObject(previous.ManagedJSON)
 		if decodeErr != nil {
 			return nil, fmt.Errorf("decode previous managed JSON: %w", decodeErr)
@@ -422,28 +422,7 @@ func safeArtifactDestination(root, relative string) (string, error) {
 	if err := ensureContained(root, destination); err != nil {
 		return "", err
 	}
-	current := root
-	relative, err := filepath.Rel(root, destination)
-	if err != nil {
-		return "", err
-	}
-	parts := strings.Split(relative, string(filepath.Separator))
-	for _, part := range parts[:len(parts)-1] {
-		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return "", fmt.Errorf("destination traverses symlink %s", current)
-		}
-	}
-	if info, err := os.Lstat(destination); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return "", fmt.Errorf("destination is a symlink: %s", destination)
-	} else if err != nil && !os.IsNotExist(err) {
+	if err := rejectSymlinkTraversal(root, destination); err != nil {
 		return "", err
 	}
 	return destination, nil
@@ -454,7 +433,38 @@ func validateLockedDestination(root, destination string) (string, error) {
 	if err := ensureContained(root, destination); err != nil {
 		return "", err
 	}
+	if err := rejectSymlinkTraversal(root, destination); err != nil {
+		return "", err
+	}
 	return destination, nil
+}
+
+func rejectSymlinkTraversal(root, destination string) error {
+	current := root
+	relative, err := filepath.Rel(root, destination)
+	if err != nil {
+		return err
+	}
+	parts := strings.Split(relative, string(filepath.Separator))
+	for _, part := range parts[:len(parts)-1] {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("destination traverses symlink %s", current)
+		}
+	}
+	if info, err := os.Lstat(destination); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("destination is a symlink: %s", destination)
+	} else if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 func ensureContained(root, path string) error {

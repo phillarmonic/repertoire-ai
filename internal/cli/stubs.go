@@ -153,8 +153,8 @@ func intactSkillRoot(name string, entry state.LockSkill) (string, error) {
 	locations := append([]string(nil), entry.Locations...)
 	sort.Strings(locations)
 	for _, location := range locations {
-		digest, err := installer.Digest(location)
-		if err == nil && digest == entry.Digest {
+		exists, matches, err := installer.DigestMatches(location, map[string]bool{entry.Digest: true})
+		if err == nil && exists && matches {
 			return location, nil
 		}
 	}

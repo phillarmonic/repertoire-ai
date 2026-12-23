@@ -13,7 +13,10 @@ import (
 )
 
 // DigestMatches reports whether location exists and whether its content digest
-// is one of the expected lock digests. Missing paths are not an error.
+// is one of the expected lock digests. It accepts both the canonical digest and
+// the legacy permission-sensitive digest written by older releases, so an
+// installed copy recorded before the normalization is not reported modified.
+// Missing paths are not an error.
 func DigestMatches(location string, expected map[string]bool) (exists, matches bool, err error) {
 	_, statErr := os.Lstat(location)
 	if os.IsNotExist(statErr) {
@@ -26,7 +29,14 @@ func DigestMatches(location string, expected map[string]bool) (exists, matches b
 	if digestErr != nil {
 		return true, false, digestErr
 	}
-	return true, expected[digest], nil
+	if expected[digest] {
+		return true, true, nil
+	}
+	legacy, legacyErr := legacyDigest(location)
+	if legacyErr != nil {
+		return true, false, legacyErr
+	}
+	return true, expected[legacy], nil
 }
 
 // DigestFileMatches reports whether a single managed file exists and whether its
@@ -66,6 +76,19 @@ func digestFileContent(content []byte) string {
 const DigestSignatureFile = "REPERTOIRE.digest.asc"
 
 func Digest(root string) (string, error) {
+	return digestWithMode(root, canonicalDigestMode)
+}
+
+// legacyDigest is the permission-sensitive calculation older releases wrote.
+// It is kept only to compare an installed copy with a digest already recorded
+// in a lock; new locks and signatures always use Digest.
+func legacyDigest(root string) (string, error) {
+	return digestWithMode(root, func(info fs.FileInfo) string {
+		return info.Mode().String()
+	})
+}
+
+func digestWithMode(root string, modeString func(fs.FileInfo) string) (string, error) {
 	hash := sha256.New()
 	var paths []string
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -98,7 +121,7 @@ func Digest(root string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		_, _ = io.WriteString(hash, filepath.ToSlash(relative)+"\x00"+info.Mode().String()+"\x00")
+		_, _ = io.WriteString(hash, filepath.ToSlash(relative)+"\x00"+modeString(info)+"\x00")
 		if info.Mode()&os.ModeSymlink != 0 {
 			target, err := safeSymlinkTarget(root, path)
 			if err != nil {
@@ -122,6 +145,54 @@ func Digest(root string) (string, error) {
 		}
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// canonicalDigestMode normalizes Git's only permission distinction, the owner
+// execute bit, so one commit hashes the same under any umask and on every
+// platform. The symlink value matches what Go reports for a symlink created
+// under umask 022 on macOS, which is what existing locks and signatures carry.
+// Windows does not carry an executable bit on its filesystem, so regular files
+// there normalize to 0644; docs/concepts/targets-security.md records the limit.
+func canonicalDigestMode(info fs.FileInfo) string {
+	mode := info.Mode()
+	switch {
+	case mode&os.ModeSymlink != 0:
+		return (os.ModeSymlink | 0o755).String()
+	case mode.IsDir():
+		return (os.ModeDir | 0o755).String()
+	case mode.IsRegular():
+		if mode.Perm()&0o100 != 0 {
+			return os.FileMode(0o755).String()
+		}
+		return os.FileMode(0o644).String()
+	default:
+		return mode.String()
+	}
+}
+
+// digestMatchesLocked reports whether a root whose canonical digest is already
+// known also matches a digest recorded in a lock. The legacy calculation is
+// consulted only when the canonical value does not match.
+func digestMatchesLocked(root, canonical, expected string) (bool, error) {
+	if expected == "" {
+		return false, nil
+	}
+	if canonical == expected {
+		return true, nil
+	}
+	legacy, err := legacyDigest(root)
+	if err != nil {
+		return false, err
+	}
+	return legacy == expected, nil
+}
+
+func installedDigestMatches(root, expected string) (bool, error) {
+	canonical, err := Digest(root)
+	if err != nil {
+		return false, err
+	}
+	return digestMatchesLocked(root, canonical, expected)
 }
 
 func DigestFile(path string) (string, error) {

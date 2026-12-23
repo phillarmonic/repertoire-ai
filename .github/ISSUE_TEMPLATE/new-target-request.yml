@@ -1,0 +1,87 @@
+name: New target request
+description: Ask for a coding agent target that Repertoire does not support yet.
+title: "New target: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste API keys, bearer tokens, cookies, or other credentials. Replace secrets with `<redacted>`.
+        Do not paste the contents of files from your real home directory, such as skill or configuration files. Share the paths instead, and redact private paths or excerpts.
+        A target is added with evidence, so include a documentation link, the exact product version you inspected, or both.
+  - type: input
+    id: target
+    attributes:
+      label: Agent target
+      description: "Product name, and the target id you would expect if you have one, for example example-agent."
+    validations:
+      required: true
+  - type: input
+    id: documentation
+    attributes:
+      label: Documentation link
+      description: "Link to the vendor documentation that shows where this client reads skills from."
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Inspected product version
+      description: "Exact product version you inspected, for example the output of --version or the version in the About window, and how you found the skill directory."
+    validations:
+      required: false
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: project-root
+    attributes:
+      label: Project skill root
+      description: "Where the client reads project skills, if you know it."
+      placeholder: "Example: .example/skills"
+    validations:
+      required: false
+  - type: input
+    id: global-root
+    attributes:
+      label: Global skill root
+      description: "Where the client reads user skills, if you know it. Use $VARIABLE for an environment override."
+      placeholder: "Example: ~/.example/skills"
+    validations:
+      required: false
+  - type: textarea
+    id: discovery
+    attributes:
+      label: What you know about skill discovery
+      description: "Directory layout, SKILL.md frontmatter fields, slash-only command behavior, and any scope difference. Share paths and descriptions only; do not paste file contents or credentials."
+    validations:
+      required: false
+  - type: checkboxes
+    id: evidence
+    attributes:
+      label: Evidence
+      description: A target needs a documentation link, an inspected product version, or both.
+      options:
+        - label: I included a documentation link, an inspected product version, or both.
+          required: true
+  - type: checkboxes
+    id: credentials
+    attributes:
+      label: Credentials check
+      options:
+        - label: I removed API keys, bearer tokens, cookies, and other credentials from this report and any attachments.
+          required: true
+  - type: checkboxes
+    id: private-content
+    attributes:
+      label: Home contents check
+      options:
+        - label: I included no contents of files from my real home directory or real client configuration.
+          required: true

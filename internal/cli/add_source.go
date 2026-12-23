@@ -66,7 +66,7 @@ func runAdd(
 		return err
 	}
 	for _, name := range names {
-		if _, err := installNamed(command, scope, manifest, lock, name, options.catalogName, options.requestedTargets, true, options.force, false, options.hooks, options.dryRun, options.overrideFlags); err != nil {
+		if _, err := installNamed(command, scope, manifest, lock, name, options.catalogName, options.requestedTargets, true, options.force, false, false, options.hooks, options.dryRun, options.overrideFlags); err != nil {
 			return err
 		}
 		if options.dryRun {
@@ -194,7 +194,7 @@ func addFromSource(
 			return err
 		}
 		for _, skillName := range skillNames {
-			if _, err := installNamed(command, scope, manifest, lock, skillName, name, options.requestedTargets, true, options.force, false, options.hooks, true, options.overrideFlags); err != nil {
+			if _, err := installNamed(command, scope, manifest, lock, skillName, name, options.requestedTargets, true, options.force, false, false, options.hooks, true, options.overrideFlags); err != nil {
 				return err
 			}
 		}
@@ -212,7 +212,7 @@ func addFromSource(
 		return err
 	}
 	for _, skillName := range skillNames {
-		if _, err := installNamed(command, scope, manifest, lock, skillName, name, options.requestedTargets, true, options.force, false, options.hooks, options.dryRun, options.overrideFlags); err != nil {
+		if _, err := installNamed(command, scope, manifest, lock, skillName, name, options.requestedTargets, true, options.force, false, false, options.hooks, options.dryRun, options.overrideFlags); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintf(command.OutOrStdout(), "added %s from %s (%s)\n",

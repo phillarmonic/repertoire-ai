@@ -44,6 +44,32 @@ system's user cache and refreshed with system Git. HTTPS credential helpers,
 SSH agents, and provider CLI integrations therefore work without Repertoire
 storing credentials.
 
+Each cached clone lives in a directory named after the catalog plus a short
+hash of the normalized source, such as `team-1a2b3c4d5e6f`. Two projects that
+use the same catalog name for different repositories therefore get separate
+clones instead of reading each other's content. The directory name never
+contains a source URL or its credentials. A name-only clone left in the cache
+by an older release is reused when its Git origin matches the registered
+source and left untouched otherwise.
+
+```mermaid
+flowchart TD
+    S["Catalog: Git URL, local path or override"] --> R{"Remote Git source?"}
+    R -->|"no"| L["Read the checkout directly"]
+    R -->|"yes"| C["Cache clone: name plus short source hash"]
+    C --> G["git clone on first use; git fetch on refresh"]
+    G --> P["Check out the resolved ref, or the locked commit when pinned and fetch once if it is missing"]
+    P --> V["Verify commit signature when the catalog has a trust block"]
+    L --> V
+    V --> D["Resolve the skill and verify its digest signature when trusted"]
+    D --> T["Stage beside the destination and rename into each target copy"]
+    T --> W["Write catalog, commit, digest and per-target digests to the lock"]
+```
+
+One resolved catalog commit feeds both outputs: Repertoire stages and renames
+each target copy, then writes the commit, digest and per-target digests to the
+lock.
+
 ## Local overrides for testing
 
 While developing a catalog, redirect any catalog to a local checkout so you do

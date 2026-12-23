@@ -13,6 +13,12 @@ the manifests are shaped, and which safety rules never to bypass.
 Once it is installed you stop typing Repertoire commands yourself and describe
 the outcome you want instead.
 
+You can also point an agent directly at
+[llms.txt](https://phillarmonic.github.io/repertoire-ai/llms.txt) before the
+built-in skill is installed, with the prompt:
+
+> Read https://phillarmonic.github.io/repertoire-ai/llms.txt and set up Repertoire for this project.
+
 ## Install the skill
 
 ```bash

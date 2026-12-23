@@ -18,6 +18,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/phillarmonic/repertoire-ai/internal/state"
 )
 
 const (
@@ -76,9 +78,20 @@ func Run(ctx context.Context, options Options) error {
 		return err
 	}
 
-	if versionsEqual(options.CurrentVersion, latest.TagName) {
-		_, _ = fmt.Fprintf(options.Out, "Already running the latest version: %s\n", latest.TagName)
-		return nil
+	if comparison, ordered := compareVersions(options.CurrentVersion, latest.TagName); ordered {
+		switch {
+		case comparison == 0:
+			_, _ = fmt.Fprintf(options.Out, "Already running the latest version: %s\n", latest.TagName)
+			return nil
+		case comparison > 0:
+			_, _ = fmt.Fprintf(
+				options.Out,
+				"Running version %s is ahead of the latest release: %s\n",
+				options.CurrentVersion,
+				latest.TagName,
+			)
+			return nil
+		}
 	}
 
 	_, _ = fmt.Fprintf(options.Out, "New version available: %s (current: %s)\n", latest.TagName, options.CurrentVersion)
@@ -219,12 +232,23 @@ func findAsset(candidate release, name string) *asset {
 	return nil
 }
 
-func versionsEqual(current, latest string) bool {
-	current = strings.TrimSpace(current)
-	if fields := strings.Fields(current); len(fields) > 0 {
-		current = fields[0]
+// compareVersions orders the running version against a release tag. It
+// reports false when either side is not a semantic version, such as a dev
+// build, so the caller keeps offering the latest release.
+func compareVersions(current, latest string) (int, bool) {
+	fields := strings.Fields(strings.TrimSpace(current))
+	if len(fields) == 0 {
+		return 0, false
 	}
-	return strings.TrimPrefix(current, "v") == strings.TrimPrefix(strings.TrimSpace(latest), "v")
+	currentVersion, err := state.ParseVersion(fields[0])
+	if err != nil {
+		return 0, false
+	}
+	latestVersion, err := state.ParseVersion(strings.TrimSpace(latest))
+	if err != nil {
+		return 0, false
+	}
+	return currentVersion.Compare(latestVersion), true
 }
 
 func confirm(in io.Reader, out io.Writer) (bool, error) {

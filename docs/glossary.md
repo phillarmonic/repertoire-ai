@@ -1,6 +1,6 @@
 ---
 title: Glossary
-description: "Definitions of the terms Repertoire uses: skill, skill version, catalog, catalog trust, loose catalog, target, scope, manifest, lock file, managed copy, source-qualified ID, provenance, and dry run."
+description: "Definitions of the terms Repertoire uses: skill, skill version, catalog, catalog trust, loose catalog, target, scope, manifest, lock file, lock pin, managed copy, source-qualified ID, provenance, and dry run."
 ---
 
 # Glossary
@@ -53,8 +53,8 @@ without the block skips the check and omits the fingerprint. See
 
 `REPERTOIRE.digest.asc`, a detached signature over a skill's content digest.
 Trusted catalogs require this file in the skill directory. The digest is the
-hex hash of the skill's paths, modes, symlink targets, and file bytes, and the
-signature file is not part of that hash. Either key in the catalog trust
+hex hash of the skill's paths, normalized modes, symlink targets, and file
+bytes, and the signature file is not part of that hash. Either key in the catalog trust
 block may sign it. A trusted install records that key's fingerprint in the
 lock. Loose catalog skills use the same file. See
 [Skill digest signatures](concepts/targets-security.md#skill-digest-signatures).
@@ -99,6 +99,16 @@ exactly what was installed: catalog commit, content digest, and target paths.
 When the catalog has a trust block, it also records the fingerprints that
 signed that commit and the skill digest. The lock file is how Repertoire
 notices when you have edited an installed copy. Never edit it by hand.
+
+## Lock pin
+
+The catalog commit recorded in a lock entry and reproduced by `bootstrap` and
+`install`. Those commands check out that exact commit, and refuse when its
+resolved digest differs from the locked digest. Only `sync`, `update`, and
+`add` move a lock pin to a newer commit; changing a catalog's `source` or `ref`
+in the manifest also replaces it on the next run. A `scope: global` skill is
+pinned only by the per-machine global lock, never by the committed project
+lock, so a fresh machine resolves its current catalog ref on first bootstrap.
 
 ## JSON Schema
 

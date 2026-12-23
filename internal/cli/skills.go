@@ -96,7 +96,7 @@ func newSkillCommands(globalScope, projectScope, force, dryRun *bool, overrideFl
 							}
 						}
 					}
-					if _, err := installNamed(command, scope, &manifest, &lock, name, selectedCatalog, targets, declared, *force, false, nameHooks, *dryRun, overrideFlags); err != nil {
+					if _, err := installNamed(command, scope, &manifest, &lock, name, selectedCatalog, targets, declared, *force, false, true, nameHooks, *dryRun, overrideFlags); err != nil {
 						return err
 					}
 					if !*dryRun {
@@ -119,7 +119,7 @@ func newSkillCommands(globalScope, projectScope, force, dryRun *bool, overrideFl
 						requirementHooks = hookChoiceYes
 					}
 				}
-				if _, err := installNamed(command, scope, &manifest, &lock, name, requirement.Catalog, targets, true, *force, false, requirementHooks, *dryRun, overrideFlags); err != nil {
+				if _, err := installNamed(command, scope, &manifest, &lock, name, requirement.Catalog, targets, true, *force, false, true, requirementHooks, *dryRun, overrideFlags); err != nil {
 					return err
 				}
 				if !*dryRun {
@@ -303,7 +303,7 @@ func newSkillCommands(globalScope, projectScope, force, dryRun *bool, overrideFl
 					(entry.Hooks || (!entry.Instructions && len(entry.Artifacts) > 0)) {
 					hooks = hookChoiceYes
 				}
-				if _, err := installNamed(command, scope, &manifest, &lock, name, entry.Catalog, targets, entry.Declared, *force, true, hooks, *dryRun, overrideFlags); err != nil {
+				if _, err := installNamed(command, scope, &manifest, &lock, name, entry.Catalog, targets, entry.Declared, *force, true, false, hooks, *dryRun, overrideFlags); err != nil {
 					return err
 				}
 				if !*dryRun {
@@ -373,18 +373,7 @@ func removeSkill(command *cobra.Command, scope state.Scope, manifest *state.Mani
 		}
 		return nil
 	}
-	if err := installer.RemoveArtifacts(entry.Artifacts, scope.Root, force); err != nil {
-		return err
-	}
-	if scope.Global {
-		if err := removeGlobalProjectArtifacts(lock, name, force); err != nil {
-			return err
-		}
-	}
-	if err := installer.RemoveCommands(name, entry.Commands, force); err != nil {
-		return err
-	}
-	if err := installer.Remove(name, targets, entry, force); err != nil {
+	if err := removeSkillFiles(scope, lock, name, entry, targets, force, command.ErrOrStderr()); err != nil {
 		return err
 	}
 	delete(lock.Skills, name)
@@ -401,14 +390,44 @@ func removeSkill(command *cobra.Command, scope state.Scope, manifest *state.Mani
 	return nil
 }
 
-func removeGlobalProjectArtifacts(lock *state.Lock, skillName string, force bool) error {
-	for projectRoot, skills := range lock.Projects {
+// removeSkillFiles removes every file one lock entry records: its project
+// artifacts, the project pointers a global skill left behind, its command
+// files and its installed copies. Remove and doctor --reset share it so the
+// two paths cannot drift. Project pointers that cannot be removed because the
+// recorded project directory is gone or unwritable are reported to warn and
+// skipped so the rest of a removal or reset still runs.
+func removeSkillFiles(
+	scope state.Scope,
+	lock *state.Lock,
+	name string,
+	entry state.LockSkill,
+	targets []installer.Target,
+	force bool,
+	warn io.Writer,
+) error {
+	if err := installer.RemoveArtifacts(entry.Artifacts, scope.Root, force); err != nil {
+		return err
+	}
+	if scope.Global {
+		if err := removeGlobalProjectArtifacts(lock, name, force, warn); err != nil {
+			return err
+		}
+	}
+	if err := installer.RemoveCommands(name, entry.Commands, force); err != nil {
+		return err
+	}
+	return installer.Remove(name, targets, entry, force)
+}
+
+func removeGlobalProjectArtifacts(lock *state.Lock, skillName string, force bool, warn io.Writer) error {
+	for _, projectRoot := range sortedMapKeys(lock.Projects) {
+		skills := lock.Projects[projectRoot]
 		entry, exists := skills[skillName]
 		if !exists {
 			continue
 		}
-		if err := installer.RemoveArtifacts(entry.Artifacts, projectRoot, force); err != nil {
-			return fmt.Errorf("remove project artifacts from %s: %w", projectRoot, err)
+		if err := removeProjectPointers(projectRoot, skillName, entry.Artifacts, force, warn); err != nil {
+			return err
 		}
 		delete(skills, skillName)
 		if len(skills) == 0 {
@@ -420,13 +439,69 @@ func removeGlobalProjectArtifacts(lock *state.Lock, skillName string, force bool
 	return nil
 }
 
+// removeProjectPointers removes the artifacts one global skill recorded in a
+// project. A recorded project directory that no longer exists, or a file that
+// cannot be written, warns with its path and is skipped so the other projects
+// and the rest of a reset still complete.
+func removeProjectPointers(
+	projectRoot, skillName string,
+	artifacts []state.LockArtifact,
+	force bool,
+	warn io.Writer,
+) error {
+	info, statErr := os.Stat(projectRoot)
+	if os.IsNotExist(statErr) {
+		writeRemovalWarning(warn, "warning: skipping %s: project directory for %s no longer exists\n", projectRoot, skillName)
+		return nil
+	}
+	if statErr != nil {
+		writeRemovalWarning(warn, "warning: skipping %s: %v\n", projectRoot, statErr)
+		return nil
+	}
+	if !info.IsDir() {
+		writeRemovalWarning(warn, "warning: skipping %s: not a directory\n", projectRoot)
+		return nil
+	}
+	if len(artifacts) == 0 {
+		return nil
+	}
+	if err := installer.RemoveArtifacts(artifacts, projectRoot, force); err != nil {
+		writeRemovalWarning(warn, "warning: could not remove managed pointers from %s for %s: %v\n", projectRoot, skillName, err)
+	}
+	return nil
+}
+
+func writeRemovalWarning(warn io.Writer, format string, args ...any) {
+	if warn == nil {
+		return
+	}
+	_, _ = fmt.Fprintf(warn, format, args...)
+}
+
+func sortedMapKeys[V any](values map[string]V) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 func loadInstallationState(globalScope, projectScope bool) (state.Scope, state.Manifest, state.Lock, error) {
 	scope, manifest, err := loadScope(globalScope, projectScope)
 	if err != nil {
 		return state.Scope{}, state.Manifest{}, state.Lock{}, err
 	}
 	lock, err := state.LoadLock(scope.LockPath)
-	return scope, manifest, lock, err
+	if err != nil {
+		return state.Scope{}, state.Manifest{}, state.Lock{}, err
+	}
+	if !scope.Global {
+		if relocateErr := installer.RelocateProjectLock(&lock, scope.Root); relocateErr != nil {
+			return state.Scope{}, state.Manifest{}, state.Lock{}, relocateErr
+		}
+	}
+	return scope, manifest, lock, nil
 }
 
 func installNamed(
@@ -436,7 +511,7 @@ func installNamed(
 	lock *state.Lock,
 	name, catalogName string,
 	requestedTargets []string,
-	declared, force, refresh bool,
+	declared, force, refresh, pin bool,
 	hooks hookChoice,
 	dryRun bool,
 	overrideFlags *[]string,
@@ -445,7 +520,7 @@ func installNamed(
 	if declared {
 		origin = state.LockOriginDeclared
 	}
-	return installManaged(command, scope, *manifest, manifest, lock, name, catalogName, requestedTargets, origin, force, refresh, false, hooks, dryRun, overrideFlags)
+	return installManaged(command, scope, *manifest, manifest, lock, name, catalogName, requestedTargets, origin, force, refresh, false, pin, hooks, dryRun, overrideFlags)
 }
 
 // previousCommands returns the command records of a previous install, so a
@@ -455,133 +530,6 @@ func previousCommands(previous *state.LockSkill) []state.LockCommand {
 		return nil
 	}
 	return previous.Commands
-}
-
-func installManaged(
-	command *cobra.Command,
-	scope state.Scope,
-	resolutionManifest state.Manifest,
-	requirementsManifest *state.Manifest,
-	lock *state.Lock,
-	name, catalogName string,
-	requestedTargets []string,
-	origin string,
-	force, refresh, protectGlobal bool,
-	hooks hookChoice,
-	dryRun bool,
-	overrideFlags *[]string,
-) (bool, error) {
-	manager, err := newCatalogManager("", *overrideFlags)
-	if err != nil {
-		return false, err
-	}
-	var resolved installer.ResolvedSkill
-	if dryRun {
-		resolved, err = installer.ResolveCached(manager, resolutionManifest, name, catalogName)
-	} else {
-		resolved, err = installer.Resolve(manager, resolutionManifest, name, catalogName, refresh)
-	}
-	if err != nil {
-		if dryRun {
-			if cloneLine, ok := dryRunCloneLine(manager, resolutionManifest, catalogName); ok {
-				_, _ = fmt.Fprintln(command.OutOrStdout(), cloneLine)
-				return false, nil
-			}
-		}
-		return false, err
-	}
-	digestFingerprint, digestErr := installer.VerifyTrustedDigest(resolved)
-	if digestErr != nil {
-		return false, digestErr
-	}
-	targets, err := installer.ResolveTargets(scope, requestedTargets, "")
-	if err != nil {
-		return false, err
-	}
-	var previous *state.LockSkill
-	if entry, exists := lock.Skills[name]; exists {
-		if protectGlobal && scope.Global && !force {
-			source := catalog.RedactSource(catalog.NormalizeSource(resolved.Catalog.Registration.Source))
-			if entry.Catalog != resolved.Catalog.Name || entry.Source != source || entry.Ref != resolved.Catalog.Registration.Ref {
-				if dryRun {
-					_, _ = fmt.Fprintf(command.OutOrStdout(), "would refuse: global skill %q is managed from a different catalog source or ref\n", name)
-				}
-				return false, fmt.Errorf("global skill %q is managed from a different catalog source or ref; use --force to replace it", name)
-			}
-		}
-		previous = &entry
-	}
-	if dryRun {
-		plans, planErr := installer.PlanSkill(resolved, targets, previous, force)
-		if planErr != nil {
-			return false, planErr
-		}
-		commandPlans, commandErr := installer.PlanCommands(resolved, targets, previous, force)
-		if commandErr != nil {
-			return false, commandErr
-		}
-		if writeErr := writeSkillCopyPlans(command.OutOrStdout(), append(plans, commandPlans...)); writeErr != nil {
-			return false, writeErr
-		}
-		if origin == state.LockOriginDeclared && requirementsManifest != nil {
-			_, _ = fmt.Fprintf(command.OutOrStdout(), "would write requirement %s\n", name)
-		}
-		_, _ = fmt.Fprintf(command.OutOrStdout(), "would write lock entry %s\n", name)
-		return false, nil
-	}
-	locations, targetDigests, err := installer.SkillWithDigests(resolved, targets, previous, force)
-	if err != nil {
-		return false, err
-	}
-	hooksEnabled, err := resolveHookChoice(command, scope, resolved, targets, hooks)
-	if err != nil {
-		return false, err
-	}
-	var artifacts []state.LockArtifact
-	instructionsEnabled := !scope.Global && hasProjectInstructions(resolved, targets)
-	if !scope.Global {
-		var previousArtifacts []state.LockArtifact
-		if previous != nil {
-			previousArtifacts = previous.Artifacts
-		}
-		selected := installer.ProjectArtifacts(resolved, hooksEnabled)
-		artifacts, err = installer.InstallArtifacts(selected, targets, scope.Root, previousArtifacts, force)
-		if err != nil {
-			return false, err
-		}
-	}
-	// A slash-only skill is also installed as a command for a target that lists
-	// user-invoked entries separately. Unlike the artifacts above this applies at
-	// both scopes, so it is recorded on its own lock field rather than alongside
-	// them.
-	commands, err := installer.InstallCommands(resolved, targets, previousCommands(previous), force)
-	if err != nil {
-		return false, err
-	}
-	targetNames := make([]string, 0, len(targets))
-	for _, target := range targets {
-		targetNames = append(targetNames, target.Name)
-	}
-	source := catalog.RedactSource(resolved.Catalog.Registration.Source)
-	lock.Skills[name] = state.LockSkill{
-		Catalog: resolved.Catalog.Name, Source: source, Ref: resolved.Catalog.Registration.Ref,
-		Version: resolved.Version,
-		Commit:  resolved.Catalog.Commit, Digest: resolved.Digest, TargetDigests: targetDigests,
-		Targets: targetNames, Locations: locations, Artifacts: artifacts, Commands: commands,
-		Instructions: instructionsEnabled, Hooks: hooksEnabled,
-		Declared: origin == state.LockOriginDeclared, Origin: origin,
-		CommitFingerprint: resolved.Catalog.CommitFingerprint,
-		DigestFingerprint: digestFingerprint,
-	}
-	if origin == state.LockOriginDeclared && requirementsManifest != nil {
-		requirementsManifest.Requirements[name] = state.Requirement{
-			Catalog: resolved.Catalog.Name, Targets: targetNames, Hooks: hooksEnabled,
-		}
-		if err := state.SaveManifest(scope.ManifestPath, *requirementsManifest); err != nil {
-			return false, err
-		}
-	}
-	return hooksEnabled, state.SaveLock(scope.LockPath, *lock)
 }
 
 type hookChoice int

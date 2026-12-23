@@ -69,6 +69,9 @@ func runBootstrap(command *cobra.Command, globalFlag, projectFlag, force, refres
 	if err != nil {
 		return err
 	}
+	if relocateErr := installer.RelocateProjectLock(&projectLock, projectScope.Root); relocateErr != nil {
+		return relocateErr
+	}
 	var globalScope state.Scope
 	var globalLock state.Lock
 	globalLoaded := false
@@ -111,6 +114,7 @@ func runBootstrap(command *cobra.Command, globalFlag, projectFlag, force, refres
 			force,
 			false,
 			protectGlobal,
+			!refresh,
 			hooks,
 			dryRun,
 			overrideFlags,
@@ -212,7 +216,8 @@ func installBootstrapProjectArtifacts(
 	if err != nil {
 		return err
 	}
-	resolved, err := installer.Resolve(manager, resolutionManifest, name, catalogName, false)
+	entry := globalLock.Skills[name]
+	resolved, _, err := installer.ResolveLocked(manager, resolutionManifest, name, catalogName, false, entry)
 	if err != nil {
 		return err
 	}

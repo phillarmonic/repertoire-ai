@@ -1,0 +1,79 @@
+name: Wrong target report
+description: Report a target where Repertoire installs to a path the client does not read.
+title: "Wrong target: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste API keys, bearer tokens, cookies, or other credentials. Replace secrets with `<redacted>`.
+        Do not paste the contents of files from your real home directory, such as skill or configuration files. Share the paths instead, and redact private paths or excerpts.
+        Include the product version, operating system, and a documentation link when one exists.
+  - type: input
+    id: target
+    attributes:
+      label: Target id
+      description: "The value passed to --target, for example claude or cursor."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Product version
+      description: "Exact version of the client you are running, for example the output of --version or the version in the About window."
+    validations:
+      required: true
+  - type: input
+    id: documentation
+    attributes:
+      label: Documentation link
+      description: "Vendor documentation for where this client reads skills from, when it is public."
+    validations:
+      required: false
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: written-path
+    attributes:
+      label: Path Repertoire wrote
+      description: "Include the scope (project or global) and the path Repertoire reported. Do not paste file contents."
+      placeholder: "Example: global ~/.claude/skills or project .claude/skills"
+    validations:
+      required: true
+  - type: input
+    id: actual-path
+    attributes:
+      label: Path the client reads
+      description: "The path or location the client actually uses. Use $VARIABLE for an environment override when you have not verified its value."
+      placeholder: "Example: ~/.config/example/skills"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What you ran and what happened
+      description: "Include the command, how you confirmed the path the client reads, and any redacted error or directory listing. Do not paste file contents."
+    validations:
+      required: true
+  - type: checkboxes
+    id: credentials
+    attributes:
+      label: Credentials check
+      options:
+        - label: I removed API keys, bearer tokens, cookies, and other credentials from this report and any attachments.
+          required: true
+  - type: checkboxes
+    id: private-content
+    attributes:
+      label: Home contents check
+      options:
+        - label: I included no contents of files from my real home directory or real client configuration.
+          required: true

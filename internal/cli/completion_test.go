@@ -38,9 +38,11 @@ func TestAvailableSkillCompletionsReadVisibleCatalogs(t *testing.T) {
 	})
 	cacheRoot := t.TempDir()
 	cached := filepath.Join(cacheRoot, "remote")
-	if err := os.MkdirAll(filepath.Join(cached, ".git"), 0o755); err != nil {
+	if err := os.MkdirAll(cached, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	runGit(t, cached, "init", "-q")
+	runGit(t, cached, "remote", "add", "origin", "https://example.invalid/skills.git")
 	writeCompletionCatalog(t, cached, "remote", map[string]string{
 		"shared": "skills/shared",
 		"zulu":   "skills/zulu",

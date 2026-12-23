@@ -76,6 +76,7 @@ var checks = []check{
 	staleProjectEntries{},
 	globalSkillHealth{},
 	projectSkillHealth{},
+	leftoverTargetCopy{},
 }
 
 // Run audits the environment and, when fix is true, repairs what it can.

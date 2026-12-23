@@ -62,7 +62,7 @@ func previewUncachedBuiltinClone(command *cobra.Command, overrideFlags []string)
 	return true, nil
 }
 
-func dryRunCloneLine(manager *catalog.Manager, manifest state.Manifest, catalogName string) (string, bool) {
+func dryRunCloneLine(manager *catalog.Manager, manifest state.Manifest, catalogName string) (catalog.Source, string, bool) {
 	for _, source := range catalog.Sources(manifest) {
 		if catalogName != "" && source.Name != catalogName {
 			continue
@@ -70,9 +70,9 @@ func dryRunCloneLine(manager *catalog.Manager, manifest state.Manifest, catalogN
 		if manager.HasCachedClone(source) {
 			continue
 		}
-		return "would clone " + catalog.RedactSource(catalog.NormalizeSource(source.Registration.Source)), true
+		return source, "would clone " + catalog.RedactSource(catalog.NormalizeSource(source.Registration.Source)), true
 	}
-	return "", false
+	return catalog.Source{}, "", false
 }
 
 func previewCatalogAdd(

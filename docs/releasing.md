@@ -59,3 +59,19 @@ tasks, keeping local and remote verification aligned. Draft pull requests skip
 every job, including when new commits are pushed. Marking a pull request as
 draft also cancels an active run; newer commits cancel superseded runs for the
 same pull request or branch.
+
+## Repository listing
+
+The repository description, topics, and social preview are published through
+the GitHub settings, so the maintainer applies them by hand after the release.
+Use the repository's **About** panel or **Settings** page on GitHub:
+
+- **Description:** `The lockfile for agent skills: install one SKILL.md into every coding agent and pin each copy with a committed lockfile.`
+- **Topics:** `agent-skills`, `ai-agents`, `claude-code`, `codex`, `cursor`,
+  `developer-tools`, `lockfile`, `opencode`, `package-manager`,
+  `skill-management`.
+- **Social preview:** under **Settings > General > Social preview**, select
+  **Edit > Upload an image** and choose
+  [`assets/social-preview.png`](assets/social-preview.png). The image is
+  1280 by 640 and uses the project logo with the promise "The lockfile for
+  agent skills." so the card stays readable at small sizes.

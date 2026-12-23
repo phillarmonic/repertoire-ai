@@ -26,6 +26,8 @@ type SkillCopyPlan struct {
 	Skill  string
 	Target string
 	Path   string
+	// Err is the exact refusal or conflict for this action, when one applies.
+	Err    error
 	Action SkillCopyAction
 }
 
@@ -59,9 +61,13 @@ func PlanSkill(resolved ResolvedSkill, targets []Target, previous *state.LockSki
 		if err != nil {
 			return nil, fmt.Errorf("install %q to %s: %w", resolved.Name, target.Name, err)
 		}
-		plans = append(plans, SkillCopyPlan{
+		plan := SkillCopyPlan{
 			Skill: resolved.Name, Target: target.Name, Path: destination, Action: action,
-		})
+		}
+		if action == SkillCopyRefuseModified || action == SkillCopyRefuseUnmanaged {
+			plan.Err = InstallConflictError(resolved.Name, target.Name)
+		}
+		plans = append(plans, plan)
 	}
 	return plans, nil
 }
@@ -77,8 +83,8 @@ func PlanRemove(name string, targets []Target, previous state.LockSkill, force b
 			return nil, err
 		}
 		action := SkillCopyRemove
-		digest, err := Digest(destination)
-		if (err != nil || digest != lockedTargetDigest(&previous, target.Name)) && !force {
+		matches, err := installedDigestMatches(destination, lockedTargetDigest(&previous, target.Name))
+		if (err != nil || !matches) && !force {
 			action = SkillCopyRefuseModified
 		}
 		plans = append(plans, SkillCopyPlan{
@@ -97,7 +103,13 @@ func classifyInstallCopy(destination, previousDigest, desiredDigest string, forc
 		return "", err
 	}
 	existing, digestErr := Digest(destination)
-	managedUnchanged := digestErr == nil && previousDigest != "" && previousDigest == existing
+	matched := false
+	if digestErr == nil {
+		if matches, matchErr := digestMatchesLocked(destination, existing, previousDigest); matchErr == nil {
+			matched = matches
+		}
+	}
+	managedUnchanged := digestErr == nil && matched
 	if managedUnchanged && existing == desiredDigest {
 		return SkillCopySkip, nil
 	}
