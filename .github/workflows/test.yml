@@ -25,6 +25,9 @@ permissions:
 env:
   GOSEC_VERSION: v2.30.0
   GOVULNCHECK_VERSION: v1.9.0
+  # A self-hosted runner can inherit GOROOT from the shell that started it,
+  # which would mix its Go installation with the one setup-go installs.
+  GOROOT: ""
 
 jobs:
   quality:
@@ -86,11 +89,41 @@ jobs:
       - name: Run CI
         run: xdrun ci
 
+  # Use the self-hosted Mac when it is online and idle, and a GitHub runner
+  # otherwise. Fork pull requests get no secrets, so they use a GitHub runner.
+  pick-macos:
+    name: Pick macOS runner
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          ORG: ${{ github.repository_owner }}
+        run: |
+          idle=0
+          if [ -n "$GH_TOKEN" ]; then
+            idle=$(gh api "orgs/$ORG/actions/runners?per_page=100" --jq '[.runners[]
+              | select(.status == "online" and (.busy | not))
+              | select([.labels[].name] | contains(["self-hosted", "macOS", "ARM64"]))] | length') || idle=0
+          fi
+          if [ "$idle" -gt 0 ]; then
+            runner='["self-hosted", "macOS", "ARM64"]'
+          else
+            runner='"macos-latest"'
+          fi
+          echo "macOS jobs run on $runner"
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+
   test:
     name: Test on ${{ matrix.os }} with ${{ matrix.shell_name }}
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    needs: quality
-    runs-on: ${{ matrix.os }}
+    needs: [quality, pick-macos]
+    runs-on: ${{ matrix.os == 'macos-latest' && fromJSON(needs.pick-macos.outputs.runner) || matrix.os }}
     strategy:
       fail-fast: true
       matrix:
@@ -118,7 +151,8 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
+          # On a self-hosted runner this would upload its owner's Go caches.
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Download dependencies
         run: go mod download
